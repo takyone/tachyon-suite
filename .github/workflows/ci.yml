@@ -20,7 +20,7 @@ jobs:
     name: sTLA+ Model Checks (7 Specs)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install sTLA+ (zero-Java native binary)
         run: |
@@ -52,7 +52,7 @@ jobs:
     name: Verus Proofs (tachyon-policy)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Trust-gate check (zero admit/assume escapes)
         run: |
@@ -65,7 +65,7 @@ jobs:
 
       - name: Cache pinned Verus toolchain
         id: cache-verus
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.local/opt/verus
           key: verus-linux-x86-${{ env.VERUS_VERSION }}
@@ -98,7 +98,7 @@ jobs:
     name: macOS Build, Tests & Binary Telemetry Audit
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -107,7 +107,9 @@ jobs:
       - name: Validate shell scripts & Homebrew Casks syntax
         run: |
           bash -n scripts/*.sh .githooks/*
-          ruby -c homebrew/Casks/*.rb
+          for cask in homebrew/Casks/*.rb; do
+            ruby -c "$cask"
+          done
 
       - name: Run workspace unit tests (warnings denied)
         env:
@@ -126,11 +128,12 @@ jobs:
     name: Japanese Docs & UI Terminology Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
+          package-manager-cache: false
 
       - name: Run textlint (technical-writing + ai-writing + prh) & UI terminology audit
         run: ./scripts/lint-ja.sh

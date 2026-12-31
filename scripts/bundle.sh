@@ -22,7 +22,8 @@ Options:
                       attach app entitlements, and fail hard on any signing error.
   --install           Copy built .app bundle(s) to /Applications/ and symlink
                       ~/.local/bin/tyhub -> TachyonHub.app binary.
-  --version <ver>     Override CFBundleShortVersionString / CFBundleVersion.
+  --version <ver>     Override CFBundleShortVersionString (and derive numeric
+                      CFBundleVersion for prerelease SemVer strings).
   --target <triple>   Rust target triple (e.g. aarch64-apple-darwin).
   --no-build          Reuse existing compiled release binaries in target/.
   --no-sign           Assemble .app bundle(s) without running codesign
@@ -118,6 +119,26 @@ read_app_version() {
     echo "$app_ver"
   else
     read_workspace_version
+  fi
+}
+
+# Derive a strictly numeric dot-separated CFBundleVersion from SemVer so Apple
+# notarytool and LaunchServices never reject prerelease suffixes (e.g.
+# "0.2.0-beta.1" -> "0.2.0.1", while stable "0.1.0" stays "0.1.0").
+derive_bundle_version() {
+  local raw="${1%%+*}"
+  local re_numeric='^[0-9]+(\.[0-9]+)*$'
+  local re_prerelease_num='^([0-9]+(\.[0-9]+)*)-[^0-9]*([0-9]+)$'
+  local re_prerelease_bare='^([0-9]+(\.[0-9]+)*)-'
+
+  if [[ "$raw" =~ $re_numeric ]]; then
+    echo "$raw"
+  elif [[ "$raw" =~ $re_prerelease_num ]]; then
+    echo "${BASH_REMATCH[1]}.${BASH_REMATCH[3]}"
+  elif [[ "$raw" =~ $re_prerelease_bare ]]; then
+    echo "${BASH_REMATCH[1]}.0"
+  else
+    echo "0.0.0"
   fi
 }
 
@@ -232,6 +253,8 @@ bundle_one() {
   local bundle_id="dev.takyone.tachyon-$app"
   local app_version="${VERSION_OVERRIDE:-$(read_app_version "$app")}"
   app_version="${app_version:-$VERSION}"
+  local bundle_version
+  bundle_version="$(derive_bundle_version "$app_version")"
   local min_macos="14.2"
   local extra_plist=""
   local entitlements="$ROOT_DIR/entitlements/tachyon-${app}.plist"
@@ -304,7 +327,7 @@ bundle_one() {
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleVersion</key>
-    <string>${app_version}</string>
+    <string>${bundle_version}</string>
     <key>CFBundleShortVersionString</key>
     <string>${app_version}</string>
     <key>CFBundleExecutable</key>

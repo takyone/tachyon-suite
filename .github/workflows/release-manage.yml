@@ -1,0 +1,307 @@
+name: Release Management (Prepare / Promote / Tag)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Release operation (prepare-beta-branch -> PR -> tag-release -> verify -> promote-stable-branch -> PR -> tag-release)"
+        required: true
+        type: choice
+        options:
+          - prepare-beta-branch
+          - promote-stable-branch
+          - tag-release
+      app:
+        description: "Target app (independent tag <app>-vX.Y.Z) or all (suite tag vX.Y.Z)"
+        required: true
+        type: choice
+        options:
+          - hub
+          - notch
+          - bar
+          - mixer
+          - all
+      version:
+        description: "SemVer version (e.g. 0.1.1-beta.1 for prepare-beta-branch, 0.1.1 for promote-stable-branch)"
+        required: true
+        type: string
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare-release-branch:
+    name: Prepare Release Branch (PR-Required)
+    if: inputs.action == 'prepare-beta-branch' || inputs.action == 'promote-stable-branch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout main (full history & tags for changelog)
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Validate inputs & compute release metadata
+        id: meta
+        env:
+          ACTION: ${{ inputs.action }}
+          APP: ${{ inputs.app }}
+          RAW_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="${RAW_VERSION#v}"
+          RE_PRERELEASE='^[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$'
+          RE_STABLE='^[0-9]+\.[0-9]+\.[0-9]+$'
+
+          if [[ "$ACTION" == "prepare-beta-branch" ]]; then
+            if ! [[ "$VERSION" =~ $RE_PRERELEASE ]]; then
+              echo "Error: prepare-beta-branch requires a prerelease version X.Y.Z-(alpha|beta|rc).N (got: $VERSION)" >&2
+              exit 1
+            fi
+            CHANNEL="beta"
+          else
+            if ! [[ "$VERSION" =~ $RE_STABLE ]]; then
+              echo "Error: promote-stable-branch requires a stable version X.Y.Z (got: $VERSION)" >&2
+              exit 1
+            fi
+            CHANNEL="stable"
+          fi
+
+          if [[ "$APP" == "all" ]]; then
+            TAG="v${VERSION}"
+          else
+            TAG="${APP}-v${VERSION}"
+          fi
+          BRANCH="release/${TAG}"
+
+          if [[ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]]; then
+            echo "Error: tag '${TAG}' already exists on origin (release tags are immutable under protect-release-tags)." >&2
+            exit 1
+          fi
+          if [[ -n "$(git ls-remote --heads origin "refs/heads/${BRANCH}")" ]]; then
+            echo "Error: branch '${BRANCH}' already exists on origin. Delete the stale branch or bump the version." >&2
+            exit 1
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Bump versions, generate release notes & push release branch
+        env:
+          ACTION: ${{ inputs.action }}
+          APP: ${{ inputs.app }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          BRANCH: ${{ steps.meta.outputs.branch }}
+        run: |
+          git checkout -b "$BRANCH"
+          ./scripts/release.sh --app "$APP" --bump "$VERSION" --notes
+
+          if [[ "$CHANNEL" == "beta" ]]; then
+            if [[ -n "$(git status --porcelain -- homebrew/Casks/)" ]]; then
+              echo "Error: stable homebrew/Casks/ must not be modified on beta release branch ${BRANCH}" >&2
+              exit 1
+            fi
+          fi
+
+          git add Cargo.toml Cargo.lock apps/tachyon-*/Cargo.toml homebrew/Casks/tachyon-*.rb CHANGELOG.md "docs/release-drafts/${TAG}-notes.md"
+
+          if git diff --cached --quiet; then
+            echo "Error: no version or changelog changes generated for ${TAG}." >&2
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [[ "$ACTION" == "prepare-beta-branch" ]]; then
+            git commit -m "release(${APP}): prepare beta ${TAG}"
+          else
+            git commit -m "release(${APP}): promote stable ${TAG}"
+          fi
+
+          git push origin "HEAD:refs/heads/${BRANCH}"
+
+      - name: Write 1-click Pull Request summary
+        env:
+          ACTION: ${{ inputs.action }}
+          APP: ${{ inputs.app }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          BRANCH: ${{ steps.meta.outputs.branch }}
+        run: |
+          PR_URL="https://github.com/takyone/tachyon-suite/compare/main...${BRANCH}?expand=1"
+          {
+            echo "## Release Branch Ready: \`${TAG}\` (${CHANNEL})"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Action | \`${ACTION}\` |"
+            echo "| App | \`${APP}\` |"
+            echo "| Version | \`${VERSION}\` |"
+            echo "| Target Tag | \`${TAG}\` |"
+            echo "| Pushed Branch | \`${BRANCH}\` |"
+            echo ""
+            echo "### Step 1 — Open & Merge Pull Request"
+            echo ""
+            echo "**[Create Pull Request (\`main...${BRANCH}\`)](${PR_URL})**"
+            echo ""
+            echo "> Direct pushes to \`main\` are blocked by \`protect-main\`, and \`GITHUB_TOKEN\` cannot open PRs (\`can_approve_pull_request_reviews: false\`). Use the 1-click link above to open the PR and merge once all 4 required checks pass."
+            echo ""
+            echo "### Step 2 — Tag & Dispatch Notarized Release"
+            echo ""
+            echo "After merging the PR into \`main\`, run **Release Management** (\`workflow_dispatch\`) with:"
+            echo "- \`action\`: \`tag-release\`"
+            echo "- \`app\`: \`${APP}\`"
+            echo "- \`version\`: \`${VERSION}\`"
+            if [[ "$CHANNEL" == "beta" ]]; then
+              echo ""
+              echo "### Step 3 — Verify Beta on Local Mac & Promote to Stable"
+              echo ""
+              echo "\`\`\`bash"
+              echo "tyhub update --app ${APP} --channel beta"
+              echo "./scripts/run-e2e.sh --app ${APP}"
+              echo "\`\`\`"
+              echo ""
+              echo "When verification passes, run **Release Management** with \`action: promote-stable-branch\`, \`app: ${APP}\`, and the stable version (e.g. \`${VERSION%%-*}\`)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  tag-and-dispatch-release:
+    name: Tag main & Dispatch Notarized Release
+    if: inputs.action == 'tag-release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Checkout main (full history)
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Validate inputs, verify main HEAD version, tag & dispatch release.yml
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP: ${{ inputs.app }}
+          RAW_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="${RAW_VERSION#v}"
+          RE_PRERELEASE='^[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$'
+          RE_STABLE='^[0-9]+\.[0-9]+\.[0-9]+$'
+
+          if [[ "$VERSION" =~ $RE_PRERELEASE ]]; then
+            CHANNEL="beta"
+          elif [[ "$VERSION" =~ $RE_STABLE ]]; then
+            CHANNEL="stable"
+          else
+            echo "Error: version must match X.Y.Z or X.Y.Z-(alpha|beta|rc).N (got: $VERSION)" >&2
+            exit 1
+          fi
+
+          if [[ "$APP" == "all" ]]; then
+            TAG="v${VERSION}"
+          else
+            TAG="${APP}-v${VERSION}"
+          fi
+
+          if [[ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]]; then
+            echo "Error: tag '${TAG}' already exists on origin (immutable under protect-release-tags)." >&2
+            exit 1
+          fi
+
+          # Verify main HEAD matches the requested release version before creating an immutable tag
+          python3 - "$APP" "$VERSION" "$CHANNEL" <<'PY'
+          import pathlib, re, sys
+
+          app, expected, channel = sys.argv[1:4]
+          root = pathlib.Path(".")
+
+          def read_section_version(path: pathlib.Path, section: str) -> str:
+              text = path.read_text(encoding="utf-8")
+              m = re.search(rf'\[{re.escape(section)}\][^\[]*?version\s*=\s*"([^"]+)"', text, flags=re.DOTALL)
+              assert m, f"Missing [{section}] version in {path}"
+              return m.group(1)
+
+          def read_cask_version(path: pathlib.Path) -> str:
+              text = path.read_text(encoding="utf-8")
+              m = re.search(r'version\s+"([^"]+)"', text)
+              assert m, f"Missing version in {path}"
+              return m.group(1)
+
+          apps = ["hub", "notch", "bar", "mixer"] if app == "all" else [app]
+          errors = []
+
+          if app == "all":
+              ws_ver = read_section_version(root / "Cargo.toml", "workspace.package")
+              if ws_ver != expected:
+                  errors.append(f"Cargo.toml [workspace.package] version is '{ws_ver}', expected '{expected}'")
+
+          for a in apps:
+              toml_path = root / f"apps/tachyon-{a}/Cargo.toml"
+              pkg_ver = read_section_version(toml_path, "package")
+              if pkg_ver != expected:
+                  errors.append(f"{toml_path} version is '{pkg_ver}', expected '{expected}'")
+              if channel == "stable":
+                  cask_path = root / f"homebrew/Casks/tachyon-{a}.rb"
+                  cask_ver = read_cask_version(cask_path)
+                  if cask_ver != expected:
+                      errors.append(f"{cask_path} version is '{cask_ver}', expected '{expected}'")
+
+          if errors:
+              print("Error: main HEAD does not match the requested release version. Merge the release PR first:", file=sys.stderr)
+              for e in errors:
+                  print(f"  - {e}", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"✓ Verified main HEAD matches {app} @ {expected} ({channel})")
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git tag -a "$TAG" -m "Tachyon Suite release ${TAG}"
+          git push origin "refs/tags/${TAG}"
+          echo "✓ Pushed annotated tag ${TAG}"
+
+          # Pushing a tag with GITHUB_TOKEN does not auto-trigger `on: push: tags:` workflows,
+          # so explicitly dispatch release.yml via Actions API (`actions: write`).
+          gh workflow run release.yml -f tag="$TAG"
+          echo "✓ Dispatched release.yml for tag ${TAG}"
+
+          HEAD_SHA="$(git rev-parse --short HEAD)"
+          {
+            echo "## Tag Created & Release Dispatched: \`${TAG}\` (${CHANNEL})"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Tag | \`${TAG}\` |"
+            echo "| Commit | \`${HEAD_SHA}\` |"
+            echo "| Channel | \`${CHANNEL}\` |"
+            echo "| Release Workflow | [View Release Runs](https://github.com/takyone/tachyon-suite/actions/workflows/release.yml) |"
+            echo ""
+            if [[ "$CHANNEL" == "beta" ]]; then
+              echo "Once \`Release\` completes, install & verify the Beta on macOS:"
+              echo ""
+              echo "\`\`\`bash"
+              echo "tyhub update --app ${APP} --channel beta"
+              echo "./scripts/run-e2e.sh --app ${APP}"
+              echo "\`\`\`"
+            else
+              echo "Once \`Release\` completes, users can install/upgrade the Stable Cask:"
+              echo ""
+              echo "\`\`\`bash"
+              echo "tyhub update --app ${APP} --channel stable"
+              echo "\`\`\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

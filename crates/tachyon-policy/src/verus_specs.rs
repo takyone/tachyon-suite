@@ -464,20 +464,109 @@ pub fn verified_effective_volume_pct(raw_pct: u32, muted: bool) -> (effective: u
 }
 
 // ============================================================================
-// 7. SemVer Ordering & Explicit-Trigger Update Check Gate
+// 7. SemVer 2.0 Ordering, Release Channels & Explicit-Trigger Update Gate
 // ============================================================================
+
+#[derive(PartialEq, Eq)]
+pub enum VerifiedPreRelease {
+    Alpha(u32),
+    Beta(u32),
+    Rc(u32),
+}
+
+#[derive(PartialEq, Eq)]
+pub enum VerifiedUpdateChannel {
+    Stable,
+    Beta,
+}
 
 #[derive(PartialEq, Eq)]
 pub struct VerifiedSemVer {
     pub major: u32,
     pub minor: u32,
     pub patch: u32,
+    pub pre: Option<VerifiedPreRelease>,
+}
+
+pub open spec fn spec_prerelease_stage_rank(p: VerifiedPreRelease) -> nat {
+    match p {
+        VerifiedPreRelease::Alpha(_) => 0,
+        VerifiedPreRelease::Beta(_) => 1,
+        VerifiedPreRelease::Rc(_) => 2,
+    }
+}
+
+pub open spec fn spec_prerelease_num(p: VerifiedPreRelease) -> nat {
+    match p {
+        VerifiedPreRelease::Alpha(n) => n as nat,
+        VerifiedPreRelease::Beta(n) => n as nat,
+        VerifiedPreRelease::Rc(n) => n as nat,
+    }
+}
+
+pub open spec fn spec_is_prerelease(v: VerifiedSemVer) -> bool {
+    match v.pre {
+        Some(_) => true,
+        None => false,
+    }
+}
+
+pub open spec fn spec_prerelease_lt(
+    a: Option<VerifiedPreRelease>,
+    b: Option<VerifiedPreRelease>,
+) -> bool {
+    match (a, b) {
+        (None, None) => false,
+        (None, Some(_)) => false,
+        (Some(_), None) => true,
+        (Some(pa), Some(pb)) => {
+            (spec_prerelease_stage_rank(pa) < spec_prerelease_stage_rank(pb))
+                || (spec_prerelease_stage_rank(pa) == spec_prerelease_stage_rank(pb)
+                    && spec_prerelease_num(pa) < spec_prerelease_num(pb))
+        }
+    }
 }
 
 pub open spec fn spec_semver_lt(a: VerifiedSemVer, b: VerifiedSemVer) -> bool {
     (a.major < b.major)
         || (a.major == b.major && a.minor < b.minor)
         || (a.major == b.major && a.minor == b.minor && a.patch < b.patch)
+        || (a.major == b.major
+            && a.minor == b.minor
+            && a.patch == b.patch
+            && spec_prerelease_lt(a.pre, b.pre))
+}
+
+pub open spec fn spec_release_eligible_for_channel(
+    is_prerelease: bool,
+    channel: VerifiedUpdateChannel,
+) -> bool {
+    match channel {
+        VerifiedUpdateChannel::Stable => !is_prerelease,
+        VerifiedUpdateChannel::Beta => true,
+    }
+}
+
+pub fn verified_prerelease_stage_rank(p: &VerifiedPreRelease) -> (rank: u8)
+    ensures
+        (rank as nat) == spec_prerelease_stage_rank(*p),
+{
+    match p {
+        VerifiedPreRelease::Alpha(_) => 0,
+        VerifiedPreRelease::Beta(_) => 1,
+        VerifiedPreRelease::Rc(_) => 2,
+    }
+}
+
+pub fn verified_prerelease_num(p: &VerifiedPreRelease) -> (num: u32)
+    ensures
+        (num as nat) == spec_prerelease_num(*p),
+{
+    match p {
+        VerifiedPreRelease::Alpha(n) => *n,
+        VerifiedPreRelease::Beta(n) => *n,
+        VerifiedPreRelease::Rc(n) => *n,
+    }
 }
 
 pub fn verified_is_update_available(
@@ -492,8 +581,38 @@ pub fn verified_is_update_available(
         latest.major > current.major
     } else if latest.minor != current.minor {
         latest.minor > current.minor
-    } else {
+    } else if latest.patch != current.patch {
         latest.patch > current.patch
+    } else {
+        match (&current.pre, &latest.pre) {
+            (None, None) => false,
+            (None, Some(_)) => false,
+            (Some(_), None) => true,
+            (Some(cur_pre), Some(lat_pre)) => {
+                let cur_rank = verified_prerelease_stage_rank(cur_pre);
+                let lat_rank = verified_prerelease_stage_rank(lat_pre);
+                if lat_rank != cur_rank {
+                    lat_rank > cur_rank
+                } else {
+                    verified_prerelease_num(lat_pre) > verified_prerelease_num(cur_pre)
+                }
+            }
+        }
+    }
+}
+
+pub fn verified_is_release_eligible_for_channel(
+    is_prerelease: bool,
+    channel: VerifiedUpdateChannel,
+) -> (eligible: bool)
+    ensures
+        eligible == spec_release_eligible_for_channel(is_prerelease, channel),
+        (channel == VerifiedUpdateChannel::Stable && is_prerelease) ==> !eligible,
+        (channel == VerifiedUpdateChannel::Beta) ==> eligible,
+{
+    match channel {
+        VerifiedUpdateChannel::Stable => !is_prerelease,
+        VerifiedUpdateChannel::Beta => true,
     }
 }
 
@@ -510,6 +629,90 @@ pub proof fn lemma_semver_strict_order(a: VerifiedSemVer, b: VerifiedSemVer, c: 
         !spec_semver_lt(a, a),
         spec_semver_lt(a, b) ==> !spec_semver_lt(b, a),
         (spec_semver_lt(a, b) && spec_semver_lt(b, c)) ==> spec_semver_lt(a, c),
+{
+}
+
+pub proof fn lemma_stable_never_admits_prerelease(v: VerifiedSemVer)
+    ensures
+        !spec_release_eligible_for_channel(true, VerifiedUpdateChannel::Stable),
+        spec_is_prerelease(v)
+            ==> !spec_release_eligible_for_channel(
+                spec_is_prerelease(v),
+                VerifiedUpdateChannel::Stable,
+            ),
+{
+}
+
+pub proof fn lemma_beta_admits_prerelease_and_promotes_to_stable(
+    major: u32,
+    minor: u32,
+    patch: u32,
+    pre: VerifiedPreRelease,
+)
+    ensures
+        spec_release_eligible_for_channel(true, VerifiedUpdateChannel::Beta),
+        spec_release_eligible_for_channel(false, VerifiedUpdateChannel::Beta),
+        spec_semver_lt(
+            VerifiedSemVer { major, minor, patch, pre: Some(pre) },
+            VerifiedSemVer { major, minor, patch, pre: None },
+        ),
+{
+}
+
+pub proof fn lemma_prerelease_stage_ordering(
+    major: u32,
+    minor: u32,
+    patch: u32,
+    a: u32,
+    b: u32,
+    c: u32,
+)
+    ensures
+        spec_semver_lt(
+            VerifiedSemVer { major, minor, patch, pre: Some(VerifiedPreRelease::Alpha(a)) },
+            VerifiedSemVer { major, minor, patch, pre: Some(VerifiedPreRelease::Beta(b)) },
+        ),
+        spec_semver_lt(
+            VerifiedSemVer { major, minor, patch, pre: Some(VerifiedPreRelease::Beta(b)) },
+            VerifiedSemVer { major, minor, patch, pre: Some(VerifiedPreRelease::Rc(c)) },
+        ),
+        spec_semver_lt(
+            VerifiedSemVer { major, minor, patch, pre: Some(VerifiedPreRelease::Rc(c)) },
+            VerifiedSemVer { major, minor, patch, pre: None },
+        ),
+        a < b ==> spec_semver_lt(
+            VerifiedSemVer { major, minor, patch, pre: Some(VerifiedPreRelease::Alpha(a)) },
+            VerifiedSemVer { major, minor, patch, pre: Some(VerifiedPreRelease::Alpha(b)) },
+        ),
+        a < b ==> spec_semver_lt(
+            VerifiedSemVer { major, minor, patch, pre: Some(VerifiedPreRelease::Beta(a)) },
+            VerifiedSemVer { major, minor, patch, pre: Some(VerifiedPreRelease::Beta(b)) },
+        ),
+        a < b ==> spec_semver_lt(
+            VerifiedSemVer { major, minor, patch, pre: Some(VerifiedPreRelease::Rc(a)) },
+            VerifiedSemVer { major, minor, patch, pre: Some(VerifiedPreRelease::Rc(b)) },
+        ),
+{
+}
+
+pub proof fn lemma_concrete_semver_beta_progression()
+    ensures
+        spec_semver_lt(
+            VerifiedSemVer { major: 0, minor: 2, patch: 0, pre: Some(VerifiedPreRelease::Alpha(1)) },
+            VerifiedSemVer { major: 0, minor: 2, patch: 0, pre: Some(VerifiedPreRelease::Beta(1)) },
+        ),
+        spec_semver_lt(
+            VerifiedSemVer { major: 0, minor: 2, patch: 0, pre: Some(VerifiedPreRelease::Beta(1)) },
+            VerifiedSemVer { major: 0, minor: 2, patch: 0, pre: Some(VerifiedPreRelease::Beta(2)) },
+        ),
+        spec_semver_lt(
+            VerifiedSemVer { major: 0, minor: 2, patch: 0, pre: Some(VerifiedPreRelease::Beta(2)) },
+            VerifiedSemVer { major: 0, minor: 2, patch: 0, pre: Some(VerifiedPreRelease::Rc(1)) },
+        ),
+        spec_semver_lt(
+            VerifiedSemVer { major: 0, minor: 2, patch: 0, pre: Some(VerifiedPreRelease::Rc(1)) },
+            VerifiedSemVer { major: 0, minor: 2, patch: 0, pre: None },
+        ),
 {
 }
 

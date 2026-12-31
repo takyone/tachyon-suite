@@ -14,7 +14,7 @@ use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn
 use objc2_foundation::{MainThreadMarker, NSString, NSTimer};
 use tachyon_core::paths::TachyonApp;
 use tachyon_core::updater::{
-    InstallMethod, UpdateCheckResult, UpdateStatus, check_for_update_explicit,
+    InstallMethod, UpdateChannel, UpdateCheckResult, UpdateStatus, check_for_update_explicit,
     open_validated_release_page, run_homebrew_upgrade,
 };
 use tachyon_i18n::{CommonMsg, ResolvedLang, current_lang};
@@ -30,7 +30,9 @@ pub fn present_update_check_dialog(
     let worker_slot = Arc::clone(&slot);
 
     thread::spawn(move || {
-        let outcome = check_for_update_explicit(app, current_version, true);
+        // GUI update checks default strictly to the Stable channel so normal users never see betas accidentally.
+        let outcome =
+            check_for_update_explicit(app, current_version, UpdateChannel::Stable, true);
         if let Ok(mut guard) = worker_slot.lock() {
             *guard = Some(outcome);
         }
@@ -205,7 +207,7 @@ fn trigger_homebrew_upgrade_dialog(mtm: MainThreadMarker, app: TachyonApp) {
     let slot: Arc<Mutex<Option<Result<String, String>>>> = Arc::new(Mutex::new(None));
     let worker_slot = Arc::clone(&slot);
     thread::spawn(move || {
-        let res = run_homebrew_upgrade(&[app]);
+        let res = run_homebrew_upgrade(&[app], UpdateChannel::Stable);
         if let Ok(mut guard) = worker_slot.lock() {
             *guard = Some(res);
         }

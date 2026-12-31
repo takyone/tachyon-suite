@@ -26,8 +26,10 @@ Options:
   --app <hub|notch|bar|mixer|all>
                       Target a single app (independent tag `<app>-vX.Y.Z`) or
                       `all` for a coordinated suite tag `vX.Y.Z` (default: all)
-  --bump <X.Y.Z>      Bump version in target app Cargo.toml (or all apps + workspace),
-                      Cargo.lock, and matching homebrew/Casks/tachyon-*.rb
+  --bump <ver>        Bump version (`X.Y.Z` or `X.Y.Z-(alpha|beta|rc).N`) in
+                      target app Cargo.toml (or all apps + workspace) and
+                      Cargo.lock. Updates stable homebrew/Casks/tachyon-*.rb
+                      ONLY for stable releases (never mutated for prereleases).
   --notes             Generate categorized release notes (docs/release-drafts/<tag>-notes.md)
                       and prepend a new release section to CHANGELOG.md
   --tag               Run full verification (tests, telemetry audit, sTLA+, Verus, ja-lint)
@@ -39,6 +41,9 @@ Options:
   -h, --help          Show this help message
 
 Examples:
+  # Cut a Beta pre-release for TachyonHub (`hub-v0.1.1-beta.1`, leaves stable Cask untouched):
+  ./scripts/release.sh --app hub --bump 0.1.1-beta.1 --notes
+
   # Cut an independent TachyonBar patch release (`bar-v0.1.1`):
   ./scripts/release.sh --app bar --bump 0.1.1 --notes --tag
 
@@ -130,8 +135,9 @@ read_target_version() {
 }
 
 if [[ -n "$BUMP_VER" ]]; then
-  if ! [[ "$BUMP_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Error: version must match X.Y.Z (got: $BUMP_VER)" >&2
+  RE_SEMVER='^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$'
+  if ! [[ "$BUMP_VER" =~ $RE_SEMVER ]]; then
+    echo "Error: version must match X.Y.Z or X.Y.Z-(alpha|beta|rc).N (got: $BUMP_VER)" >&2
     exit 2
   fi
   echo "==> Bumping version for --app ${APP_TARGET} to ${BUMP_VER}..."
@@ -144,6 +150,7 @@ ver = sys.argv[3]
 
 apps = ["hub", "notch", "bar", "mixer"] if target == "all" else [target]
 tag_prefix = "v" if target == "all" else f"{target}-v"
+is_prerelease = bool(re.search(r"-(alpha|beta|rc)\.\d+$", ver))
 
 if target == "all":
     ws = root / "Cargo.toml"
@@ -174,7 +181,9 @@ for app in apps:
         print(f"  ✓ Updated apps/tachyon-{app}/Cargo.toml -> {ver}")
 
     cask = root / f"homebrew/Casks/tachyon-{app}.rb"
-    if cask.exists():
+    if is_prerelease:
+        print(f"  · Skipping stable homebrew/Casks/tachyon-{app}.rb for prerelease {ver}")
+    elif cask.exists():
         ct = cask.read_text(encoding="utf-8")
         ct_new = re.sub(r'version\s+"[^"]+"', f'version "{ver}"', ct, count=1)
         ct_new = re.sub(
@@ -187,11 +196,17 @@ for app in apps:
             cask.write_text(ct_new, encoding="utf-8")
             print(f"  ✓ Updated homebrew/Casks/tachyon-{app}.rb -> {tag_prefix}{ver}")
 PY
-  cargo metadata --format-version 1 --no-deps >/dev/null
-  echo "  ✓ Refreshed Cargo.lock"
+  cargo update --workspace --offline >/dev/null 2>&1 || cargo update --workspace >/dev/null
+  cargo metadata --locked --format-version 1 >/dev/null
+  echo "  ✓ Refreshed and verified Cargo.lock (--locked)"
 fi
 
 VERSION="$(read_target_version "$APP_TARGET")"
+IS_PRERELEASE=0
+RE_PRERELEASE='^[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$'
+if [[ "$VERSION" =~ $RE_PRERELEASE ]]; then
+  IS_PRERELEASE=1
+fi
 if [[ "$APP_TARGET" == "all" ]]; then
   TAG="v${VERSION}"
 else
@@ -200,10 +215,19 @@ fi
 TODAY="$(date +%Y-%m-%d)"
 
 if [[ -z "$SINCE_REF" ]]; then
-  if [[ "$APP_TARGET" == "all" ]]; then
-    SINCE_REF="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
+  if [[ "$IS_PRERELEASE" -eq 1 ]]; then
+    if [[ "$APP_TARGET" == "all" ]]; then
+      SINCE_REF="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
+    else
+      SINCE_REF="$(git describe --tags --abbrev=0 --match "${APP_TARGET}-v*" --match 'v*' 2>/dev/null || true)"
+    fi
   else
-    SINCE_REF="$(git describe --tags --abbrev=0 --match "${APP_TARGET}-v*" --match 'v*' 2>/dev/null || true)"
+    # For stable releases, compare against the previous stable tag (skip intermediate prereleases)
+    if [[ "$APP_TARGET" == "all" ]]; then
+      SINCE_REF="$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-alpha.*' --exclude '*-beta.*' --exclude '*-rc.*' 2>/dev/null || true)"
+    else
+      SINCE_REF="$(git describe --tags --abbrev=0 --match "${APP_TARGET}-v*" --match 'v*' --exclude '*-alpha.*' --exclude '*-beta.*' --exclude '*-rc.*' 2>/dev/null || true)"
+    fi
   fi
 fi
 
@@ -213,12 +237,13 @@ if [[ "$GEN_NOTES" -eq 1 || "$DO_DRAFT_RELEASE" -eq 1 ]]; then
   mkdir -p "$(dirname "$NOTES_FILE")"
 
   python3 - "$ROOT_DIR" "$APP_TARGET" "$TAG" "$VERSION" "$TODAY" "$SINCE_REF" "$NOTES_FILE" <<'PY'
-import pathlib, subprocess, sys
+import pathlib, re, subprocess, sys
 
 root = pathlib.Path(sys.argv[1])
 app_target, tag, version, today, since_ref, notes_path = (
     sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], pathlib.Path(sys.argv[7])
 )
+is_prerelease = bool(re.search(r"-(alpha|beta|rc)\.\d+$", version))
 
 display_map = {
     "hub": "TachyonHub",
@@ -271,21 +296,38 @@ for title, items in buckets.items():
         sections.append(f"### {title}\n" + "\n".join(items))
 body_sections = "\n\n".join(sections) if sections else f"- Initial {title_label} release."
 
-if app_target == "all":
-    cask_cmd = "brew upgrade --cask tachyon-hub tachyon-notch tachyon-bar tachyon-mixer"
+if is_prerelease:
+    if app_target == "all":
+        cask_cmd = "brew install --cask tachyon-hub@beta tachyon-notch@beta tachyon-bar@beta tachyon-mixer@beta"
+    else:
+        cask_cmd = f"brew install --cask tachyon-{app_target}@beta"
+    install_block = f"""### Install or Upgrade Beta via Homebrew
+
+> **Pre-release (`beta` channel)**: Published to the opt-in `@beta` Cask; stable Casks are unaffected. Switch back anytime with `tyhub update --app {app_target} --channel stable`.
+
+```bash
+brew tap takyone/tap
+{cask_cmd}
+# Or via CLI:
+tyhub update --app {app_target} --channel beta
+```"""
 else:
-    cask_cmd = f"brew upgrade --cask tachyon-{app_target}"
-
-gh_notes = f"""## {title_label} {tag} ({today})
-
-### Install or Upgrade via Homebrew
+    if app_target == "all":
+        cask_cmd = "brew upgrade --cask tachyon-hub tachyon-notch tachyon-bar tachyon-mixer"
+    else:
+        cask_cmd = f"brew upgrade --cask tachyon-{app_target}"
+    install_block = f"""### Install or Upgrade via Homebrew
 
 ```bash
 brew tap takyone/tap
 {cask_cmd}
 # Or via CLI:
 tyhub update --app {app_target}
-```
+```"""
+
+gh_notes = f"""## {title_label} {tag} ({today})
+
+{install_block}
 
 ### Verification Summary
 - **sTLA+**: All 7 state-machine specs verified (`stla tlc`)
@@ -351,10 +393,15 @@ if [[ "$DO_TAG" -eq 1 ]]; then
   git tag -a "$TAG" -m "Tachyon Suite release ${TAG}"
   echo "✓ Created annotated tag ${TAG}"
   if [[ "$DO_PUSH" -eq 1 ]]; then
-    git push origin main "$TAG"
-    echo "✓ Pushed main and ${TAG} to origin"
+    if git rev-parse --verify -q origin/main >/dev/null && ! git merge-base --is-ancestor HEAD origin/main; then
+      echo "Error: HEAD is not yet merged into origin/main (protected by protect-main PR ruleset)." >&2
+      echo "Open & merge a PR first, then push the tag: git push origin ${TAG}" >&2
+      exit 1
+    fi
+    git push origin "$TAG"
+    echo "✓ Pushed tag ${TAG} to origin"
   else
-    echo "Next: git push origin main ${TAG}"
+    echo "Next: git push origin ${TAG}"
   fi
 fi
 
@@ -364,11 +411,15 @@ if [[ "$DO_DRAFT_RELEASE" -eq 1 ]]; then
     echo "Error: gh CLI is required for --draft-release" >&2
     exit 1
   fi
+  PRERELEASE_ARGS=()
+  if [[ "$IS_PRERELEASE" -eq 1 ]]; then
+    PRERELEASE_ARGS=(--prerelease)
+  fi
   if gh release view "$TAG" >/dev/null 2>&1; then
-    gh release edit "$TAG" --notes-file "$NOTES_FILE" --title "${TAG}"
+    gh release edit "$TAG" --notes-file "$NOTES_FILE" --title "${TAG}" ${PRERELEASE_ARGS[@]+"${PRERELEASE_ARGS[@]}"}
     echo "✓ Updated existing GitHub Release ${TAG}"
   else
-    gh release create "$TAG" --draft --title "${TAG}" --notes-file "$NOTES_FILE"
+    gh release create "$TAG" --draft --title "${TAG}" --notes-file "$NOTES_FILE" ${PRERELEASE_ARGS[@]+"${PRERELEASE_ARGS[@]}"}
     echo "✓ Created draft GitHub Release ${TAG}"
   fi
 fi

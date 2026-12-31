@@ -7,8 +7,9 @@ use serde_json::{json, Value};
 use tachyon_core::fs_safe::{ensure_private_dir, write_private_file_atomic};
 use tachyon_core::paths::TachyonApp;
 use tachyon_core::updater::{
-    check_for_update_explicit, detect_install_method, installed_homebrew_apps,
-    open_validated_release_page, run_homebrew_upgrade, InstallMethod, UpdateStatus,
+    cask_name_for_channel, check_for_update_explicit, detect_install_method,
+    installed_homebrew_apps, open_validated_release_page, run_homebrew_channel_upgrade,
+    InstallMethod, UpdateChannel, UpdateStatus,
 };
 
 use crate::config::{
@@ -41,6 +42,7 @@ pub enum CliCommand {
     Update {
         check_only: bool,
         apps: Vec<TachyonApp>,
+        channel: UpdateChannel,
         open_page: bool,
         json: bool,
     },
@@ -399,6 +401,7 @@ fn parse_update_command(tokens: &[&str]) -> Result<CliCommand, String> {
     let mut check_only = false;
     let mut open_page = false;
     let mut json_out = false;
+    let mut channel = UpdateChannel::Stable;
     let mut apps: Vec<TachyonApp> = Vec::new();
 
     let mut i = 0;
@@ -414,6 +417,11 @@ fn parse_update_command(tokens: &[&str]) -> Result<CliCommand, String> {
             json_out = true;
         } else if tok == "--all" {
             apps = TachyonApp::ALL.to_vec();
+        } else if tok == "--channel" || tok.starts_with("--channel=") {
+            let val = next_flag_value(tokens, &mut i, "--channel")?;
+            channel = UpdateChannel::parse(val).ok_or_else(|| {
+                format!("Invalid `--channel` value '{val}': expected `stable` or `beta`")
+            })?;
         } else if tok == "--app" || tok.starts_with("--app=") {
             let val = next_flag_value(tokens, &mut i, "--app")?;
             for part in val.split(',') {
@@ -436,6 +444,7 @@ fn parse_update_command(tokens: &[&str]) -> Result<CliCommand, String> {
     Ok(CliCommand::Update {
         check_only,
         apps,
+        channel,
         open_page,
         json: json_out,
     })
@@ -1839,9 +1848,10 @@ fn execute_cli_command(cmd: CliCommand) -> i32 {
         CliCommand::Update {
             check_only,
             apps,
+            channel,
             open_page,
             json,
-        } => execute_update_cli(check_only, &apps, open_page, json),
+        } => execute_update_cli(check_only, &apps, channel, open_page, json),
         CliCommand::ConfigPaths { json } => execute_config_paths_cli(json),
         CliCommand::ConfigInit { json } => execute_config_init_cli(json),
         CliCommand::ConfigValidate { json } => execute_config_validate_cli(json),
@@ -3546,6 +3556,7 @@ fn execute_gateway_policy_check_cli(
 fn execute_update_cli(
     check_only: bool,
     apps: &[TachyonApp],
+    channel: UpdateChannel,
     open_page: bool,
     json_out: bool,
 ) -> i32 {
@@ -3556,18 +3567,26 @@ fn execute_update_cli(
         let mut results = Vec::new();
         let mut had_error = false;
         for &app in apps {
-            match check_for_update_explicit(app, current_ver, true) {
+            let target_cask = cask_name_for_channel(app, channel);
+            match check_for_update_explicit(app, current_ver, channel, true) {
                 Ok(res) => {
                     if open_page {
                         let _ = open_validated_release_page(&res.release_url);
                     }
-                    results.push(json!({ "ok": true, "result": res }));
+                    results.push(json!({
+                        "ok": true,
+                        "channel": channel.as_str(),
+                        "target_cask": target_cask,
+                        "result": res,
+                    }));
                 }
                 Err(err) => {
                     had_error = true;
                     results.push(json!({
                         "ok": false,
                         "app": app.display_name(),
+                        "channel": channel.as_str(),
+                        "target_cask": target_cask,
                         "error": err,
                     }));
                 }
@@ -3577,54 +3596,94 @@ fn execute_update_cli(
             if results.len() == 1 {
                 print_pretty_json(&results[0]);
             } else {
-                print_pretty_json(&json!({ "checks": results }));
+                print_pretty_json(&json!({
+                    "channel": channel.as_str(),
+                    "checks": results,
+                }));
             }
         } else {
             for item in &results {
+                let ch = item
+                    .get("channel")
+                    .and_then(Value::as_str)
+                    .unwrap_or(channel.as_str());
+                let cask = item
+                    .get("target_cask")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
                 if item.get("ok").and_then(Value::as_bool) == Some(true) {
                     if let Some(res) = item.get("result") {
                         let app_name = res.get("app").and_then(Value::as_str).unwrap_or("Tachyon");
-                        let cur = res.get("current_version").and_then(Value::as_str).unwrap_or(current_ver);
+                        let cur = res
+                            .get("current_version")
+                            .and_then(Value::as_str)
+                            .unwrap_or(current_ver);
                         let latest = res.get("latest_version").and_then(Value::as_str);
-                        let status = res.get("status").and_then(Value::as_str).unwrap_or("unknown");
-                        let cmd = res.get("upgrade_command").and_then(Value::as_str).unwrap_or("");
-                        let url = res.get("release_url").and_then(Value::as_str).unwrap_or("");
+                        let status = res
+                            .get("status")
+                            .and_then(Value::as_str)
+                            .unwrap_or("unknown");
+                        let cmd = res
+                            .get("upgrade_command")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let url = res
+                            .get("release_url")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
                         match status {
                             "update_available" => {
-                                println!("{app_name}: update available v{cur} -> v{}", latest.unwrap_or("?"));
+                                println!(
+                                    "{app_name} [{ch} -> {cask}]: update available v{cur} -> v{}",
+                                    latest.unwrap_or("?")
+                                );
                                 println!("  Upgrade: {cmd}");
                                 println!("  Release: {url}");
                             }
                             "up_to_date" => {
-                                println!("{app_name}: up to date (v{cur})");
+                                println!("{app_name} [{ch} -> {cask}]: up to date (v{cur})");
                             }
                             "no_release_published" => {
-                                println!("{app_name}: running v{cur} (no GitHub Release published yet)");
+                                println!(
+                                    "{app_name} [{ch} -> {cask}]: running v{cur} (no matching release published yet for channel `{ch}`)"
+                                );
                                 println!("  Releases: {url}");
                             }
                             _ => {
-                                println!("{app_name}: v{cur} ({status})");
+                                println!("{app_name} [{ch} -> {cask}]: v{cur} ({status})");
                             }
                         }
                     }
                 } else {
                     let app_name = item.get("app").and_then(Value::as_str).unwrap_or("Tachyon");
-                    let err = item.get("error").and_then(Value::as_str).unwrap_or("unknown error");
-                    eprintln!("{app_name}: update check failed: {err}");
+                    let err = item
+                        .get("error")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown error");
+                    eprintln!("{app_name} [{ch} -> {cask}]: update check failed: {err}");
                 }
             }
         }
         return if had_error { 1 } else { 0 };
     }
 
-    // Active upgrade mode: check first, then run Homebrew upgrade for Homebrew-managed casks.
-    let check = match check_for_update_explicit(primary, current_ver, true) {
+    // Active upgrade mode: check first, then run channel-aware Homebrew upgrade/switch for Homebrew-managed casks.
+    let check = match check_for_update_explicit(primary, current_ver, channel, true) {
         Ok(res) => res,
         Err(err) => {
             if json_out {
-                print_pretty_json(&json!({ "ok": false, "error": err }));
+                print_pretty_json(&json!({
+                    "ok": false,
+                    "channel": channel.as_str(),
+                    "target_cask": cask_name_for_channel(primary, channel),
+                    "error": err,
+                }));
             } else {
-                eprintln!("Update check failed: {err}");
+                eprintln!(
+                    "Update check failed [{} -> {}]: {err}",
+                    channel.as_str(),
+                    cask_name_for_channel(primary, channel)
+                );
             }
             return 1;
         }
@@ -3649,17 +3708,29 @@ fn execute_update_cli(
     };
 
     if !brew_targets.is_empty() {
-        match run_homebrew_upgrade(&brew_targets) {
+        let target_casks: Vec<&'static str> = brew_targets
+            .iter()
+            .map(|&a| cask_name_for_channel(a, channel))
+            .collect();
+        match run_homebrew_channel_upgrade(&brew_targets, channel) {
             Ok(out) => {
                 if json_out {
                     print_pretty_json(&json!({
                         "ok": true,
                         "upgraded_via": "homebrew",
+                        "channel": channel.as_str(),
+                        "target_cask": check.cask_name,
                         "apps": brew_targets.iter().map(|a| a.slug()).collect::<Vec<_>>(),
+                        "casks": target_casks,
                         "check": check,
                         "output": out,
                     }));
                 } else {
+                    println!(
+                        "Channel: {} (target cask(s): {})",
+                        channel.as_str(),
+                        target_casks.join(", ")
+                    );
                     println!("{out}");
                     println!("Restart updated Tachyon app(s) to apply the new version.");
                 }
@@ -3667,9 +3738,20 @@ fn execute_update_cli(
             }
             Err(err) => {
                 if json_out {
-                    print_pretty_json(&json!({ "ok": false, "error": err, "check": check }));
+                    print_pretty_json(&json!({
+                        "ok": false,
+                        "channel": channel.as_str(),
+                        "target_cask": check.cask_name,
+                        "casks": target_casks,
+                        "error": err,
+                        "check": check,
+                    }));
                 } else {
-                    eprintln!("Homebrew upgrade failed: {err}");
+                    eprintln!(
+                        "Homebrew upgrade failed [{} -> {}]: {err}",
+                        channel.as_str(),
+                        target_casks.join(", ")
+                    );
                 }
                 1
             }
@@ -3679,6 +3761,8 @@ fn execute_update_cli(
             print_pretty_json(&json!({
                 "ok": true,
                 "upgraded_via": "manual",
+                "channel": channel.as_str(),
+                "target_cask": check.cask_name,
                 "check": check,
                 "note": "App was not installed via Homebrew Cask; use Homebrew tap or rebuild from source.",
             }));
@@ -3686,24 +3770,39 @@ fn execute_update_cli(
             match check.status {
                 UpdateStatus::UpdateAvailable => {
                     println!(
-                        "Update available for {}: v{} -> v{}",
+                        "Update available for {} [{} -> {}]: v{} -> v{}",
                         check.app,
+                        channel.as_str(),
+                        check.cask_name,
                         check.current_version,
                         check.latest_version.as_deref().unwrap_or("?")
                     );
                 }
                 UpdateStatus::UpToDate => {
-                    println!("{} v{} is up to date.", check.app, check.current_version);
+                    println!(
+                        "{} v{} is up to date on channel `{}` (target cask: {}).",
+                        check.app,
+                        check.current_version,
+                        channel.as_str(),
+                        check.cask_name
+                    );
                 }
                 UpdateStatus::NoReleasePublished => {
                     println!(
-                        "{} v{} — no GitHub Release published yet.",
-                        check.app, check.current_version
+                        "{} v{} — no matching GitHub Release published yet for channel `{}` (target cask: {}).",
+                        check.app,
+                        check.current_version,
+                        channel.as_str(),
+                        check.cask_name
                     );
                 }
             }
+            println!("Channel: {} (target cask: {})", channel.as_str(), check.cask_name);
             println!("Install method: {}", check.install_method.label_en());
-            println!("To install/manage via Homebrew:\n  brew tap takyone/tap && {}", check.upgrade_command);
+            println!(
+                "To install/manage via Homebrew:\n  brew tap takyone/tap && {}",
+                check.upgrade_command
+            );
             println!("Releases: {}", check.release_url);
         }
         0
@@ -3963,6 +4062,7 @@ USAGE:
   tyhub version [--json]                        Show installed version & install method
   tyhub update [OPTIONS]                        Explicit opt-in update check or Homebrew upgrade
       --check                                  Check GitHub Releases only (no install/upgrade)
+      --channel <stable|beta>                  Release channel (default: stable; beta uses @beta cask)
       --app <hub|notch|bar|mixer|all>          Target app(s) (default: hub)
       --open                                   Open GitHub Release page in browser
       --json                                   Print JSON output
@@ -9654,6 +9754,7 @@ mod tests {
             CliCommand::Update {
                 check_only: true,
                 apps: vec![TachyonApp::Bar, TachyonApp::Hub],
+                channel: UpdateChannel::Stable,
                 open_page: false,
                 json: true,
             }
@@ -9665,10 +9766,62 @@ mod tests {
             CliCommand::Update {
                 check_only: false,
                 apps: TachyonApp::ALL.to_vec(),
+                channel: UpdateChannel::Stable,
                 open_page: false,
                 json: false,
             }
         );
+        assert_eq!(
+            parse_cli_command(&mk(&[
+                "tyhub",
+                "update",
+                "--check",
+                "--channel",
+                "beta",
+                "--app",
+                "hub",
+                "--json"
+            ]))
+            .unwrap()
+            .unwrap(),
+            CliCommand::Update {
+                check_only: true,
+                apps: vec![TachyonApp::Hub],
+                channel: UpdateChannel::Beta,
+                open_page: false,
+                json: true,
+            }
+        );
+        assert_eq!(
+            parse_cli_command(&mk(&["tyhub", "update", "--channel=BETA", "--all"]))
+                .unwrap()
+                .unwrap(),
+            CliCommand::Update {
+                check_only: false,
+                apps: TachyonApp::ALL.to_vec(),
+                channel: UpdateChannel::Beta,
+                open_page: false,
+                json: false,
+            }
+        );
+        assert_eq!(
+            parse_cli_command(&mk(&["tyhub", "update", "--channel", "stable"]))
+                .unwrap()
+                .unwrap(),
+            CliCommand::Update {
+                check_only: false,
+                apps: vec![TachyonApp::Hub],
+                channel: UpdateChannel::Stable,
+                open_page: false,
+                json: false,
+            }
+        );
+        assert!(parse_cli_command(&mk(&["tyhub", "update", "--channel", "nightly"])).unwrap().is_err());
+        assert!(parse_cli_command(&mk(&["tyhub", "update", "--channel="])).unwrap().is_err());
+        assert!(parse_cli_command(&mk(&["tyhub", "update", "--channel"])).unwrap().is_err());
+
+        let help = help_text();
+        assert!(help.contains("--channel <stable|beta>"));
         assert_eq!(
             parse_cli_command(&mk(&["tyhub", "config", "paths", "--json"])).unwrap().unwrap(),
             CliCommand::ConfigPaths { json: true }
