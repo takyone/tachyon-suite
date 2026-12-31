@@ -2,13 +2,14 @@
   <h1>Tachyon Suite</h1>
   <p>日々の macOS 作業を軽快に整えるために、純粋な Rust とネイティブ AppKit で作った 4 本の軽量な個人用 macOS ツール群（人にも AI エージェントにも同じ入口を渡すローカルファースト設計）</p>
   <p>
-    <a href="README.md">English</a> · <a href="README.ja.md"><strong>日本語</strong></a> · <a href="docs/DEVELOPMENT.ja.md">開発者向けガイド</a> · <a href="SECURITY.md">Security</a> · <a href="docs/CONFIG_PROTOCOL.md">Config Protocol</a>
+    <a href="README.md">English</a> · <a href="README.ja.md"><strong>日本語</strong></a> · <a href="docs/DEVELOPMENT.ja.md">開発者向けガイド</a> · <a href="SECURITY.md">Security</a> · <a href="docs/CONFIG_PROTOCOL.md">Config Protocol</a> · <a href="https://github.com/sponsors/takyone">Sponsor</a>
   </p>
   <p>
     <img src="https://img.shields.io/badge/macOS-14.2%2B%20%7C%20Bar%2026%2B-111827?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.2+ (Bar: macOS 26 Tahoe)" />
     <img src="https://img.shields.io/badge/Rust-Native%20AppKit%20(objc2)-1f2937?style=flat-square&logo=rust&logoColor=white" alt="Rust + Native AppKit" />
     <img src="https://img.shields.io/badge/Size-6.2%20MB%20Combined-0f766e?style=flat-square" alt="4 アプリ合計 6.2 MB" />
     <img src="https://img.shields.io/badge/Zero%20Telemetry-sTLA%2B%20%2F%20Verus%20Verified-0f766e?style=flat-square" alt="sTLA+ と Verus でゼロテレメトリを形式検証済み" />
+    <a href="https://github.com/sponsors/takyone"><img src="https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?style=flat-square&logo=githubsponsors&logoColor=white" alt="GitHub Sponsors" /></a>
     <img src="https://img.shields.io/badge/License-MIT-0f766e?style=flat-square" alt="MIT License" />
   </p>
   <br />
@@ -128,8 +129,8 @@ tyhub update --app hub          # Homebrew 経由でアップデート
 
 1. 状態遷移モデルによる検証（sTLA+・7 仕様）
    [`specs/`](specs/) のモデル検査で、`NoImplicitUpdateCheck`（明示操作以外でアップデート確認しない）を網羅検証しています。あわせて `NoIncognitoLeak`（シークレットウィンドウをエージェントへ渡さない）などの不変条件も確認しています。
-2. 純粋な Rust ポリシーの機械証明（Verus・44 証明）
-   依存ゼロ・`#![forbid(unsafe_code)]` の [`crates/tachyon-policy`](crates/tachyon-policy) に 44 件の機械証明（`admit()` / `assume()` 0 件）を備えています。ループバック限定通信、アップデート確認 URL 固定、IAM の明示 Deny 優先、音量や境界の安全性を証明しています。
+2. 純粋な Rust ポリシーの機械証明（Verus・54 証明）
+   依存ゼロ・`#![forbid(unsafe_code)]` の [`crates/tachyon-policy`](crates/tachyon-policy) に 54 件の機械証明（`admit()` / `assume()` 0 件）を備えています。ループバック限定通信、アップデート確認 URL 固定、Stable / Beta チャネル分離、IAM の明示 Deny 優先、音量や境界の安全性を証明しています。
 3. 依存関係とコンパイル済みバイナリの検査
    [`scripts/verify_no_telemetry.sh`](scripts/verify_no_telemetry.sh) で `Cargo.lock` に HTTP/TLS クレートが含まれないことを確認します。さらにビルド後の Mach-O バイナリを `otool -L` と `nm -u` で解析し、`CFNetwork`・`NSURLSession`・`libcurl`・`Network.framework` が未リンクであることを保証します。
 
@@ -159,6 +160,10 @@ tyhub update --app hub          # Homebrew 経由でアップデート
 - [開発者・コントリビューター向けガイド](docs/DEVELOPMENT.ja.md)（[English](docs/DEVELOPMENT.md)）：ビルド手順・ワークスペース構成・Shift-Left 形式検証・リリース自動化
 - [Verification Plan](docs/VERIFICATION_PLAN.md)・[Security Policy](SECURITY.md)：形式検証マトリクスとセキュリティ境界の詳細
 - [Config Protocol](docs/CONFIG_PROTOCOL.md)・[Provider Protocol](docs/PROVIDER_PROTOCOL.md)：`services.d/`・`providers/`・`policies.d/` の JSON スキーマ仕様
+
+## 応援・スポンサー
+
+4 アプリすべて MIT ライセンスで無償公開しており、アプリ内の機能制限や支援ダイアログは設けていません。もし日々の macOS 作業が少し快適になったら、[GitHub Sponsors](https://github.com/sponsors/takyone) から任意で応援いただけると、Apple Developer Program の維持費や開発継続の励みになります。
 
 ## License
 
