@@ -72,19 +72,20 @@ fn show_update_outcome_alert(
     match outcome {
         Ok(res) => match res.status {
             UpdateStatus::UpdateAvailable => {
+                let cur = res.current_version.as_deref().unwrap_or("?");
                 let latest = res.latest_version.as_deref().unwrap_or("?");
                 let title = format!("{} — {}", app.display_name(), CommonMsg::UpdateAvailableTitle.text(lang));
                 let mut body = match lang {
                     ResolvedLang::En => format!(
                         "Current: v{}\nLatest: v{}\nInstall method: {}\n\nUpgrade command:\n{}",
-                        res.current_version,
+                        cur,
                         latest,
                         res.install_method.label_en(),
                         res.upgrade_command
                     ),
                     ResolvedLang::Ja => format!(
                         "現在のバージョン: v{}\n最新バージョン: v{}\n導入方式: {}\n\n更新コマンド:\n{}",
-                        res.current_version,
+                        cur,
                         latest,
                         res.install_method.label_ja(),
                         res.upgrade_command
@@ -126,19 +127,20 @@ fn show_update_outcome_alert(
             }
             UpdateStatus::UpToDate => {
                 let title = format!("{} — {}", app.display_name(), CommonMsg::UpToDateTitle.text(lang));
-                let latest = res.latest_version.as_deref().unwrap_or(&res.current_version);
+                let cur = res.current_version.as_deref().unwrap_or("?");
+                let latest = res.latest_version.as_deref().unwrap_or(cur);
                 let body = match lang {
                     ResolvedLang::En => format!(
                         "{} v{} is up to date (latest release: v{}).\nInstall method: {}",
                         app.display_name(),
-                        res.current_version,
+                        cur,
                         latest,
                         res.install_method.label_en(),
                     ),
                     ResolvedLang::Ja => format!(
                         "{} v{} は最新です（最新リリース: v{}）。\n導入方式: {}",
                         app.display_name(),
-                        res.current_version,
+                        cur,
                         latest,
                         res.install_method.label_ja(),
                     ),
@@ -161,18 +163,52 @@ fn show_update_outcome_alert(
                     app.display_name(),
                     CommonMsg::NoReleaseYetTitle.text(lang)
                 );
+                let cur = res.current_version.as_deref().unwrap_or("?");
                 let body = match lang {
                     ResolvedLang::En => format!(
                         "You are running {} v{} ({}).\nNo tagged GitHub Release has been published yet.",
                         app.display_name(),
-                        res.current_version,
+                        cur,
                         res.install_method.label_en(),
                     ),
                     ResolvedLang::Ja => format!(
                         "現在は {} v{}（{}）を実行しています。\nGitHub Releases にはまだ公開リリースがありません。",
                         app.display_name(),
-                        res.current_version,
+                        cur,
                         res.install_method.label_ja(),
+                    ),
+                };
+                alert.setAlertStyle(NSAlertStyle::Informational);
+                alert.setMessageText(&NSString::from_str(&title));
+                alert.setInformativeText(&NSString::from_str(&body));
+                alert.addButtonWithTitle(&NSString::from_str(CommonMsg::Close.text(lang)));
+                alert.addButtonWithTitle(&NSString::from_str(
+                    CommonMsg::OpenReleasePageBtn.text(lang),
+                ));
+                let resp = alert.runModal();
+                if resp == NSAlertSecondButtonReturn {
+                    let _ = open_validated_release_page(&res.release_url);
+                }
+            }
+            UpdateStatus::NotInstalled => {
+                let title = format!(
+                    "{} — {}",
+                    app.display_name(),
+                    CommonMsg::NoReleaseYetTitle.text(lang)
+                );
+                let latest = res.latest_version.as_deref().unwrap_or("?");
+                let body = match lang {
+                    ResolvedLang::En => format!(
+                        "{} is not installed in /Applications (latest release: v{}).\nInstall command:\n{}",
+                        app.display_name(),
+                        latest,
+                        res.upgrade_command,
+                    ),
+                    ResolvedLang::Ja => format!(
+                        "{} は /Applications に見つかりません（最新リリース: v{}）。\nインストールコマンド:\n{}",
+                        app.display_name(),
+                        latest,
+                        res.upgrade_command,
                     ),
                 };
                 alert.setAlertStyle(NSAlertStyle::Informational);

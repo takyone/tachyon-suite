@@ -39,36 +39,6 @@ All four apps are written in pure Rust + native AppKit (`objc2`) with built-in *
 
 ---
 
-## Everyday Use Cases
-
-### 1. Manage MCP servers once and share them across all your AI agents (`TachyonHub`)
-Instead of configuring and maintaining the same MCP servers separately in every AI client (Antigravity, Claude, Codex, Gemini, etc.), register local MCP servers and dev servers once inside **TachyonHub**, then connect each agent to `tyhub --mcp`.
-- Per-client access control (`allow` / `deny` rules where explicit deny always wins) lets you scope which tools each client can call.
-- API keys stay in macOS Keychain and are scrubbed from tool outputs; browser incognito tabs can be hidden from agents automatically.
-- Older `2024-11-05`–`2025-11-25` MCP servers are bridged cleanly to `2026-07-28` clients, and plain local HTTP endpoints or scripts can be exposed as scoped virtual MCP tools.
-
-### 2. Jump between apps, browser tabs, windows, and local dev servers with `⌘Space` (`TachyonHub`)
-- Press `⌘Space` to search across **Services** (local dev servers, MCP servers, cron/one-shot jobs), **Context** (open Safari/Chrome/Brave/Arc tabs, windows, external agent sessions), and **System** (disk usage, running processes, macOS settings).
-- Start, stop, inspect logs, or probe a local `localhost` endpoint without leaving the launcher.
-
-### 3. Capture screenshots without cluttering your Desktop and copy just the text you need (`TachyonHub` Shots & Clipboard)
-- Press `⌘⇧5` to capture an area, full screen, or scrolling page into an auto-expiring temporary shelf instead of piling files on the Desktop.
-- Open the unified Clipboard & Shots popup (`⌘⇧V`), highlight just the lines you need using offline **Apple Vision OCR**, annotate/redact, or discard the shot immediately from the keyboard.
-
-### 4. Reclaim disk space in seconds (`TachyonHub` Disk)
-- When macOS storage runs low, drill into heavy folders and caches using parallel `getattrlistbulk(2)` scans and move unwanted caches safely to Trash.
-
-### 5. Keep AI agents running with the lid closed, or run a Pomodoro right in the notch (`TachyonNotch`)
-- Switch between **Media**, **Tools** (Timer / Pomodoro / Keep Awake), and **Shelf** from the MacBook notch.
-- Turn on **Keep Awake** with **Lid Closed (AC)** + **Screen Off** when you want long-running builds or AI agents to continue while your MacBook is closed on power, with an automatic battery safety cutoff (`< 20%`).
-- Drag files up to the notch to hold them temporarily across Spaces or send them straight to AirDrop.
-
-### 6. Declutter your menu bar and balance app volumes during calls (`TachyonBar` & `TachyonMixer`)
-- **TachyonBar** hides rarely-touched menu bar icons behind one compact button and reveals them in a clean frosted floating bar whenever you click it.
-- **TachyonMixer** lets you lower browser or music volume to 25% during a meeting while keeping your call at 100%, with zero kernel extensions or virtual audio devices.
-
----
-
 ## Gallery
 
 ### TachyonHub — Launcher, Disk Explorer & Shots OCR Editor
