@@ -16,6 +16,76 @@ env:
   VERUS_TAG: "release/0.2026.12.20.7c69201"
 
 jobs:
+  changes:
+    name: Detect Changed Scope
+    runs-on: ubuntu-latest
+    outputs:
+      needs_macos: ${{ steps.filter.outputs.needs_macos }}
+      reason: ${{ steps.filter.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Classify whether macOS Rust build & audit is required
+        id: filter
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "needs_macos=true" >> "$GITHUB_OUTPUT"
+            echo "reason=workflow_dispatch always runs full macOS CI" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASE_REF=""
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BASE_REF="${{ github.event.pull_request.base.sha }}"
+          elif [[ "${{ github.event_name }}" == "push" ]]; then
+            BEFORE="${{ github.event.before }}"
+            if [[ -n "$BEFORE" && "$BEFORE" != "0000000000000000000000000000000000000000" ]]; then
+              BASE_REF="$BEFORE"
+            fi
+          fi
+
+          if [[ -z "$BASE_REF" ]] || ! git cat-file -e "${BASE_REF}^{commit}" 2>/dev/null; then
+            echo "needs_macos=true" >> "$GITHUB_OUTPUT"
+            echo "reason=fallback (base commit unavailable; fail-closed)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED="$(git diff --name-only "$BASE_REF" HEAD)"
+          echo "Changed files:"
+          printf '%s\n' "$CHANGED"
+
+          if [[ -z "$CHANGED" ]]; then
+            echo "needs_macos=false" >> "$GITHUB_OUTPUT"
+            echo "reason=no changed files detected" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Fail-closed allowlist: skip the macOS runner queue ONLY when every changed
+          # path is strictly documentation, static assets, specs (covered by formal-stla),
+          # isolated E2E tests, or non-build repo metadata.
+          NON_MACOS_ALLOWLIST='^(README(\.[^/]+)?\.md|CHANGELOG\.md|AGENTS\.md|LICENSE|docs/|specs/|tools/e2e/|apps/[^/]+/(README(\.[^/]+)?\.md|assets/)|\.github/(FUNDING\.yml|CODEOWNERS|dependabot\.yml|PULL_REQUEST_TEMPLATE\.md|ISSUE_TEMPLATE/|workflows/release-manage\.yml))'
+          NEEDS_MACOS=false
+          while IFS= read -r path; do
+            [[ -z "$path" ]] && continue
+            if ! [[ "$path" =~ $NON_MACOS_ALLOWLIST ]]; then
+              echo "Requires macOS CI: $path"
+              NEEDS_MACOS=true
+              break
+            fi
+          done <<< "$CHANGED"
+
+          if [[ "$NEEDS_MACOS" == "true" ]]; then
+            echo "needs_macos=true" >> "$GITHUB_OUTPUT"
+            echo "reason=Rust/build/script/workflow/Cask files modified" >> "$GITHUB_OUTPUT"
+          else
+            echo "needs_macos=false" >> "$GITHUB_OUTPUT"
+            echo "reason=docs/assets/specs/non-Rust changes only" >> "$GITHUB_OUTPUT"
+          fi
+
   formal-stla:
     name: sTLA+ Model Checks (7 Specs)
     runs-on: ubuntu-latest
@@ -94,9 +164,13 @@ jobs:
           verus --version
           verus --crate-type=lib crates/tachyon-policy/src/verus_specs.rs
 
-  rust-macos:
-    name: macOS Build, Tests & Binary Telemetry Audit
-    runs-on: macos-15
+  rust-macos-build:
+    name: macOS Build, Tests & Binary Telemetry Audit (Runner)
+    needs: changes
+    if: needs.changes.outputs.needs_macos != 'false'
+    # Use the Intel macOS 15 runner pool for PR CI to avoid GitHub's arm64
+    # capacity queue cancellations; release.yml builds and notarizes arm64.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
 
@@ -123,6 +197,41 @@ jobs:
 
       - name: Verify zero-telemetry & Mach-O linkage
         run: ./scripts/verify_no_telemetry.sh --workspace --require-binary
+
+  rust-macos:
+    name: macOS Build, Tests & Binary Telemetry Audit
+    needs: [changes, rust-macos-build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce macOS build gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Scope decision: needs_macos=${{ needs.changes.outputs.needs_macos }} (${{ needs.changes.outputs.reason }})"
+          if [[ "${{ needs.changes.result }}" != "success" ]]; then
+            echo "Error: changes classification job did not succeed (${{ needs.changes.result }})" >&2
+            exit 1
+          fi
+          if [[ "${{ needs.changes.outputs.needs_macos }}" != "false" ]]; then
+            if [[ "${{ needs.rust-macos-build.result }}" != "success" ]]; then
+              echo "Error: macOS build/test/audit job did not succeed (${{ needs.rust-macos-build.result }})" >&2
+              exit 1
+            fi
+            echo "✓ Full macOS build, tests, and Mach-O binary telemetry audit succeeded."
+          else
+            echo "✓ Non-Rust/docs-only change; skipping macOS runner queue (static telemetry audit follows)."
+          fi
+
+      - name: Checkout for static zero-telemetry & script check (docs-only fast path)
+        if: needs.changes.outputs.needs_macos == 'false'
+        uses: actions/checkout@v7
+
+      - name: Run static zero-telemetry & shell syntax checks (fast path)
+        if: needs.changes.outputs.needs_macos == 'false'
+        run: |
+          bash -n scripts/*.sh .githooks/*
+          ./scripts/verify_no_telemetry.sh --workspace
 
   lint-ja:
     name: Japanese Docs & UI Terminology Lint
