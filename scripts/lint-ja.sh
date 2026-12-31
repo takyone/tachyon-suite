@@ -13,6 +13,9 @@ MD_FILES=()
 if [[ -f "$ROOT_DIR/README.ja.md" ]]; then
   MD_FILES+=("$ROOT_DIR/README.ja.md")
 fi
+if [[ -f "$ROOT_DIR/docs/DEVELOPMENT.ja.md" ]]; then
+  MD_FILES+=("$ROOT_DIR/docs/DEVELOPMENT.ja.md")
+fi
 for f in "$ROOT_DIR"/apps/*/README.ja.md; do
   [[ -f "$f" ]] && MD_FILES+=("$f")
 done

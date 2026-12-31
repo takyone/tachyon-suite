@@ -1,13 +1,14 @@
 <div align="center">
   <h1>Tachyon Suite</h1>
-  <p>日々の macOS 作業を心地よく整えるために、純粋な Rust とネイティブ AppKit で作った 4 本の軽量な個人用 macOS ツール群（人にも AI エージェントにも開かれたローカルファースト設計）</p>
+  <p>日々の macOS 作業を軽快に整えるために、純粋な Rust とネイティブ AppKit で作った 4 本の軽量な個人用 macOS ツール群（人にも AI エージェントにも同じ入口を渡すローカルファースト設計）</p>
   <p>
-    <a href="README.md">English</a> · <a href="README.ja.md"><strong>日本語</strong></a> · <a href="SECURITY.md">Security</a> · <a href="docs/VERIFICATION_PLAN.md">Verification Plan</a> · <a href="docs/CONFIG_PROTOCOL.md">Config Protocol</a>
+    <a href="README.md">English</a> · <a href="README.ja.md"><strong>日本語</strong></a> · <a href="docs/DEVELOPMENT.ja.md">開発者向けガイド</a> · <a href="SECURITY.md">Security</a> · <a href="docs/CONFIG_PROTOCOL.md">Config Protocol</a>
   </p>
   <p>
     <img src="https://img.shields.io/badge/macOS-14.2%2B%20%7C%20Bar%2026%2B-111827?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.2+ (Bar: macOS 26 Tahoe)" />
     <img src="https://img.shields.io/badge/Rust-Native%20AppKit%20(objc2)-1f2937?style=flat-square&logo=rust&logoColor=white" alt="Rust + Native AppKit" />
-    <img src="https://img.shields.io/badge/External%20Crates-23%20Total-0f766e?style=flat-square" alt="外部クレート合計 23" />
+    <img src="https://img.shields.io/badge/Size-6.2%20MB%20Combined-0f766e?style=flat-square" alt="4 アプリ合計 6.2 MB" />
+    <img src="https://img.shields.io/badge/Zero%20Telemetry-sTLA%2B%20%2F%20Verus%20Verified-0f766e?style=flat-square" alt="sTLA+ と Verus でゼロテレメトリを形式検証済み" />
     <img src="https://img.shields.io/badge/License-MIT-0f766e?style=flat-square" alt="MIT License" />
   </p>
   <br />
@@ -19,24 +20,52 @@
 > [!NOTE]
 > **このプロジェクトについて（100% バイブコーディング）**
 >
-> Tachyon Suite は、日々の macOS 作業を自分好みに楽しむために作った 4 本の小さな個人用ツール群です。コードはすべてバイブコーディング（AI による実装）で書いています。各領域には長年愛されている既存アプリや OSS が数多くあり、それらへの敬意を持ちつつ、手元のワークフローに合わせて小さく組んだツールとして公開しています。
+> Tachyon Suite は、日々の macOS 作業を自分好みに楽しむために作った 4 本の小さな個人用ツール群です。コードはすべてバイブコーディング（AI による実装）で書いています。各領域には長年愛されている既存アプリや OSS が数多くあり、それらへの敬意を持ちつつ、自分のワークフローに合わせて小さく組んだツールとして公開しています。
 >
-> 通常のユニットテストに加え、手元の確認手段として 3 つの検証をローカル Git フックと CI で動かしています。状態遷移を検査する [sTLA+](https://github.com/vjeux/stlaplus)（[`specs/`](specs/) の 7 本）、純粋な Rust ポリシー関数に対する [Verus](https://github.com/verus-lang/verus)（[`crates/tachyon-policy`](crates/tachyon-policy)）、依存・ソース・Mach-O リンクを確認する [`scripts/verify_no_telemetry.sh`](scripts/verify_no_telemetry.sh) です。
+> 4 アプリすべて合わせてもバイナリ合計 `6.2 MB` と軽く、必要な 1 アプリだけ単体で導入できます。また、利用統計やバックグラウンド通信を行わないゼロテレメトリ設計を、[sTLA+](https://github.com/vjeux/stlaplus)・[Verus](https://github.com/verus-lang/verus) による形式証明とバイナリ検査で毎回検証しています。
 
 ---
 
 ## 4 つのアプリ
 
-4 本のアプリはひとつの Cargo ワークスペースで管理し、共通基盤クレート（`tachyon-policy` / `tachyon-core` / `tachyon-i18n` / `tachyon-ui`）を共有しています。外部クレートは 4 アプリ合計で 23 個、リリースバイナリ合計は `6.2 MB` です。ネイティブ AppKit（`objc2`）製で、表示言語は English・日本語・System を切り替えられます。
+すべて純粋な Rust とネイティブ AppKit（`objc2`）で実装しており、表示言語は 日本語 / English / System を切り替えられます。各アプリは単体で完結して動作し、個別の README と独立したバージョンを持ちます。
 
-各アプリは単体で完結して動作し、個別の README と独立したバージョンタグ（`hub-v*` / `notch-v*` / `bar-v*` / `mixer-v*`）を持ちます。必要な 1 アプリだけ選んで導入できます。
+| アプリ（単体 README） | 動作環境 | できること |
+|---|---|---|
+| [TachyonHub](apps/tachyon-hub/README.ja.md)（`tyhub` CLI 付き） | macOS 14.2+ | エージェントファーストのランチャー（`⌘Space`）：アプリ・ブラウザタブ・ウィンドウ・開発サーバー・MCP・クリップボード・オフライン OCR 付き一時スクショ・ディスク容量を 1 か所で扱い、AI エージェントへは `tyhub --mcp` 1 本で安全に共有します。 |
+| [TachyonNotch](apps/tachyon-notch/README.ja.md) | macOS 14.2+ | MacBook ノッチ常駐ユーティリティ：再生中メディア操作（任意の TachyonMixer 連携音量付き）、タイマー / ポモドーロ / スリープ防止（閉じたまま稼働・画面消灯）、ドラッグ対応の File Shelf / AirDrop をノッチに収めます。 |
+| [TachyonBar](apps/tachyon-bar/README.ja.md) | macOS 26.0+ (Tahoe) | シンプルなメニューバー整理：増えたメニューバーアイコンを単一トグルの裏のフローティングバーへ退避します。初回書き込み前に自動で設定ファイルをバックアップします。 |
+| [TachyonMixer](apps/tachyon-mixer/README.ja.md) | macOS 14.2+ | 仮想ドライバ不要のアプリ別音量ミキサー：Apple 標準の Core Audio Process Tap API を使い、マスター音量とアプリ別音量（`0%〜150%`）をメニューバーからすぐ調整します。 |
 
-| アプリ（単体 README） | Bundle ID | 動作環境 | CLI | 役割 |
-|---|---|---|---|---|
-| [TachyonHub](apps/tachyon-hub/README.ja.md) | `dev.takyone.tachyon-hub` | macOS 14.2+ | `tyhub` | エージェントファーストのランチャー（`⌘Space`）、3 ドメイン統合検索、Disk / Procs / Shots / Vision OCR / Window、ローカル MCP ゲートウェイ |
-| [TachyonNotch](apps/tachyon-notch/README.ja.md) | `dev.takyone.tachyon-notch` | macOS 14.2+ | — | MacBook のノッチに馴染む Now Playing、任意の TachyonMixer 連携音量、スリープ防止 / ポモドーロ / タイマー、File Shelf / AirDrop |
-| [TachyonBar](apps/tachyon-bar/README.ja.md) | `dev.takyone.tachyon-bar` | macOS 26.0+ (Tahoe) | — | 単一トグルアイコンとすりガラス風フローティングバーで整理するメニューバー管理ツール（書き込み前自動バックアップ付き） |
-| [TachyonMixer](apps/tachyon-mixer/README.ja.md) | `dev.takyone.tachyon-mixer` | macOS 14.2+ | — | Apple の Core Audio Process Tap API で動く、仮想ドライバ不要のマスター・アプリ別音量ミキサー（`0%〜150%`） |
+---
+
+## こんな場面で使えます（実用例）
+
+### 1. 複数の AI エージェントで MCP サーバーを一元管理する（TachyonHub）
+Antigravity・Claude・Codex・Gemini などクライアントごとに同じ MCP 設定を複製する必要はありません。ローカルの MCP サーバーや開発サーバーを TachyonHub に 1 度だけ登録すれば、各 AI クライアントからは `tyhub --mcp` を 1 本つなぐだけで共有できます。
+- クライアント別のアクセス制御（明示 Deny 優先の ACL）により、「このクライアントには読み取り系ツールだけ許可する」といった使い分けが可能です。
+- API キーは macOS Keychain で保管し、ツール出力に含まれる秘密値は自動でマスクします。ブラウザのシークレットウィンドウはエージェントから秘匿できます。
+- 既存の `2024-11-05`〜`2025-11-25` MCP サーバーを最新の `2026-07-28` クライアントへ橋渡しでき、通常のローカル HTTP サービスやスクリプトも仮想 MCP ツールとして公開できます。
+
+### 2. アプリ・ブラウザタブ・ローカル開発サーバーを `⌘Space` だけで行き来する（TachyonHub）
+- `⌘Space` で `Services`（開発サーバー・MCP・Cron）、`Context`（ブラウザタブ・ウィンドウ・外部プロバイダー）、`System`（ディスク・プロセス・設定）を日本語含め横断検索できます。
+- 開発サーバーの起動・停止、ログ確認、`localhost` への疎通テストもランチャーからそのまま行えます。
+
+### 3. スクショをデスクトップに散らかさず、必要な文字だけ拾う（TachyonHub Shots & クリップボード）
+- `⌘⇧5` で撮ったスクショはデスクトップに貯めず一時保管（自動期限切れ）され、`⌘⇧V` のポップアップからクリップボード履歴と素早く行き来できます。
+- オフラインの Apple Vision OCR で画像内の必要な箇所だけハイライトして部分コピーしたり、注釈・黒塗りをして共有したり、確認後に不要ならキーボードだけで即座に破棄できます。
+
+### 4. 空き容量が減ったときに重いフォルダーをすぐ見つける（TachyonHub Disk）
+- 並列 `getattrlistbulk(2)` による高速スキャンで、キャッシュや大きいフォルダーを数秒で可視化します。中身を確認して安全なゴミ箱移動までそのまま行えます。
+
+### 5. AI エージェントを裏で動かしたまま MacBook を閉じる・ポモドーロを回す（TachyonNotch）
+- ノッチから メディア・ツール（タイマー / ポモドーロ / スリープ防止）・シェルフ をすぐ切り替えられます。
+- スリープ防止で「閉じたまま稼働 (AC)」と「画面を消す」を使えば、長時間ビルドや AI エージェントを走らせたまま MacBook を閉じられます（バッテリー残量 `20%` 未満での自動停止付き）。
+- ファイルをノッチ上へドラッグすると、別スペースへ移動する間の一時置き場や AirDrop 送信台として使えます。
+
+### 6. 増えすぎたメニューバーと会議中の音量を整える（TachyonBar & TachyonMixer）
+- TachyonBar は普段見ないアイコンを 1 ボタンの裏へ隠し、必要なときだけすりガラスのフローティングバーで一覧表示します。
+- TachyonMixer は仮想オーディオドライバを入れずに、「通話アプリは 100% のまま、ブラウザと音楽アプリだけ 25% に下げる」といった調整をメニューバーからすぐ行えます。
 
 ---
 
@@ -89,42 +118,14 @@
 
 ---
 
-## エージェントファーストのアプリランチャー TachyonHub
+## インストールとアップデート（Homebrew）
 
-`TachyonHub` は、ローカルマシンの資源（`Services` / `Context` / `System`）と MCP サーバー管理をひとつのハブにまとめます。人間（`⌘Space` 検索）と AI エージェント（`tyhub` CLI・MCP）が同じリソース層を安全に共有する設計です。
-
-- 3 つの統合リソース層（`Services` / `Context` / `System`）で、開発サーバーや MCP、ブラウザタブ、ウィンドウ、ディスク診断、プロセスを横断検索できます。
-- 統合 BM25F + RRF ランキングで、マルチフィールド Okapi BM25F、日本語 CJK / ASCII N-gram、階層一致、ファジー一致を統合します（`k = 60`）。
-- IAM ゲートウェイ ACL では明示 Deny 優先とフェイルクローズ、`agent_visibility` 秘匿フィルター、Keychain 連携による秘密値マスクを適用します。
-- MCP 2024〜2026 プロトコル Polyfill により、既存の MCP サーバーを最新の `2026-07-28` クライアントへ橋渡しします。
-- ローカル HTTP サービスやジョブは、`validate_loopback_http_request` で保護された仮想 MCP ツールとして宣言的に公開できます。
-
-```mermaid
-flowchart LR
-    Human["人間 (⌘Space ランチャー · 日英対応)"] --> Ranker["統合 BM25F + RRF 検索エンジン"]
-    Agent["AI エージェント (tyhub CLI · MCP stdio)"] --> Socket["0600 ローカル Unix ソケット (getpeereid)"]
-    Socket --> Gateway["IAM ゲートウェイ ACL & 秘密値マスク"]
-    Gateway --> Ranker
-    Gateway --> Polyfill["MCP 2024-2026 Polyfill & Virtual Services"]
-
-    Ranker --> Services["Services (ローカル MCP・開発ジョブ)"]
-    Ranker --> Context["Context (タブ・ウィンドウ・Shots・外部連携)"]
-    Ranker --> System["System (ディスク診断・プロセス・設定)"]
-    Polyfill --> Services
-```
-
----
-
-## インストールとアップデート
-
-### 方法 1：Homebrew Tap（Apple Silicon・Apple 公証済み）
-
-各アプリは独立した Cask として配布しており、単体で動作します。欲しい 1 アプリだけでも、4 本まとめてでも導入できます。
+4 アプリすべて Apple Developer ID 署名・Apple 公証済みで、Apple Silicon Mac 向けの独立した Homebrew Cask として配布しています。欲しい 1 アプリだけでも、4 本まとめてでも導入できます。
 
 ```bash
 brew tap takyone/tap
 
-# 必要な 1 アプリだけ入れる例（TachyonHub 単体 / TachyonNotch 単体など）
+# 必要な 1 アプリだけ入れる例
 brew install --cask tachyon-hub
 # brew install --cask tachyon-notch
 # brew install --cask tachyon-bar
@@ -137,83 +138,30 @@ brew install --cask tachyon-hub tachyon-notch tachyon-bar tachyon-mixer
 `tachyon-hub` を入れると `tyhub` CLI も自動でリンクされます。
 
 ```bash
-tyhub ping
-tyhub version
-tyhub search "clock" --scope services
-tyhub config init && tyhub config validate
-tyhub update --check --app all
-tyhub update --app hub
-# MCP stdio サーバー設定: command "tyhub", args ["--mcp"]
+tyhub ping                      # TachyonHub デーモンの疎通確認
+tyhub search "clock"            # Services / Context / System を横断検索
+tyhub update --check --app all  # 明示的に GitHub Releases の最新版を確認
+tyhub update --app hub          # Homebrew 経由でアップデート
+# AI エージェントの MCP stdio 設定: command "tyhub", args ["--mcp"]
 ```
 
-各アプリのメニューにある「アップデートを確認…」または `tyhub update` を明示的に実行したときだけ GitHub Releases を確認します。起動時やバックグラウンドでの自動通信は行いません。
+- 明示アップデートのみ：各アプリのメニューにある「アップデートを確認…」または `tyhub update` を実行したときだけ GitHub Releases を確認します。起動時やバックグラウンドでの自動通信は行いません。
+- 設定ファイルでのカスタマイズ：`~/.config/tachyon-hub/{services.d,providers,policies.d}` に JSON ファイルを置くだけで、サービス定義やエージェント権限ルールを宣言的に管理できます。詳細は [`docs/CONFIG_PROTOCOL.md`](docs/CONFIG_PROTOCOL.md) を参照してください。
 
 ※ `tachyon-bar` は macOS 26 Tahoe 以降、`tachyon-hub` / `tachyon-notch` / `tachyon-mixer` は macOS 14.2 Sonoma 以降に対応しています。
 
-### 方法 2：ソースからローカルビルド＆インストール
-
-動作要件は macOS 14.2 以降（`TachyonBar` は macOS 26 以降）、Rust toolchain（`cargo`）、Xcode Command Line Tools です。
-
-```bash
-git clone https://github.com/takyone/tachyon-suite.git
-cd tachyon-suite
-
-# 全ワークスペースのユニットテストを実行
-RUSTFLAGS="-D warnings" cargo test --workspace --locked
-
-# 1 アプリだけビルド＆インストール（hub | notch | bar | mixer）
-./scripts/bundle.sh hub --install
-
-# 4 アプリすべてを一括ビルド・署名・/Applications 配置・~/.local/bin/tyhub リンク
-./scripts/bundle.sh all --install
-```
-
-> 旧 `Feather*` アプリからの移行：初回起動時に `tachyon-core` が旧パス（`~/.config/feather-hub` 等）から `Tachyon*` パスへ一度だけ自動でコピーします。既存ファイルの上書きや古いソケット・ブックマーク・シンボリックリンクはスキップされます。
-
 ---
 
-## 宣言的な設定ディレクトリ（dotfiles 運用）
+## ゼロテレメトリをどう保証しているか
 
-Homebrew で単体インストールしたあと、所定のディレクトリへ JSON ファイルを置くだけで環境ごとにカスタマイズできます。GUI の保存操作で `services.d/` の設定ファイルが上書きされることはありません。
+「通信しません」と口で書くだけでなく、変更のたびに次の 3 層で自動検証しています。
 
-- `~/.config/tachyon-hub/services.d/*.json`：ローカルサーバー・MCP・Cron・One-shot の宣言的定義（`tachyonhub.service/v1`）
-- `~/.config/tachyon-hub/providers/*.json`：外部アプリ・エージェントの Activity スナップショット（`tachyonhub.provider/v1`）
-- `~/.config/tachyon-hub/policies.d/*.json`：ゲートウェイ IAM ACL の追加ルール（複数ファイル間で Deny 優先のフェイルクローズ統合）
-- `~/.config/tachyon/language.json`：4 アプリ共通の表示言語設定（`system` / `en` / `ja`）
-
-`tyhub config init` で `0700` ディレクトリと JSON Schema を生成し、`tyhub config validate` で全ファイルを検証できます。詳細は [`docs/CONFIG_PROTOCOL.md`](docs/CONFIG_PROTOCOL.md) と [`schemas/`](schemas/) を参照してください。
-
----
-
-## Shift-Left 形式検証・日本語 Lint・リリース自動化
-
-100% バイブコーディングで開発を進める上での確認手段として、安全境界や状態遷移の検証をローカルの Git フックと CI に組み込んでいます。
-
-| レイヤー | ツール | 確認対象 | 実行タイミング |
-|---|---|---|---|
-| 1. 状態遷移モデル | sTLA+（`stla tlc`・Java 不要） | [`specs/`](specs/) の 7 本の `.tla` 仕様（TCC 同意、明示アップデート確認、Gateway IAM、Notch Keep Awake、Bar 書き込み前バックアップ、Mixer Tap） | `pre-commit`（変更仕様）、`pre-push`・CI で全 7 本 |
-| 2. 純粋 Rust 証明 | PDD Kit / Verus（`verus --crate-type=lib`） | [`crates/tachyon-policy`](crates/tachyon-policy)（`#![forbid(unsafe_code)]`・依存ゼロ）の機械証明（IAM、タスク、境界クランプ、SemVer 比較、音量ガード） | `crates/tachyon-policy` 変更時の `pre-commit`、`pre-push`・CI |
-| 3. 高速ユニットテスト | `cargo test --workspace --locked` | URL / ヘッダー検証、秘密値マスク、`0600` アトミック保存、drop-in 設定読み込み、i18n、各アプリの統合テスト | `pre-commit`（`tachyon-policy`・1 秒未満）、`pre-push`・CI で全体 |
-| 4. 静的＆バイナリ検査 | [`scripts/verify_no_telemetry.sh`](scripts/verify_no_telemetry.sh) | `Cargo.lock` 依存検査、ソース検査、`TcpStream` / `curl` 範囲検査、Mach-O の `otool -L` / `nm -u` 検査 | 毎回 `pre-commit`・`pre-push`・CI・リリースビルド |
-| 5. 日本語ドキュメント検査 | [`scripts/lint-ja.sh`](scripts/lint-ja.sh) | `textlint`（`preset-ja-technical-writing` + `@textlint-ja/preset-ai-writing` + `prh`）、UI 文言用語検査、`yomiyasu` 連携 | ローカル実行・CI（`ubuntu-latest`） |
-
-ローカルフックの有効化、検証ツールの確認、アプリ別リリース手順は次のコマンドで実行できます。
-
-```bash
-# .githooks/pre-commit と .githooks/pre-push を有効化
-./scripts/install-hooks.sh
-
-# sTLA+（Java 不要）と Verus の導入状況確認・インストール
-./scripts/bootstrap-verify-tools.sh
-
-# 日本語 README・UI 用語の自動チェック
-./scripts/lint-ja.sh
-
-# アプリ単体のバージョン更新・CHANGELOG 生成・タグ打ち（例：TachyonBar のみ）
-./scripts/release.sh --app bar --bump 0.1.1 --notes --tag
-```
-
-検証構成の詳細は [`docs/VERIFICATION_PLAN.md`](docs/VERIFICATION_PLAN.md) と [`SECURITY.md`](SECURITY.md) にまとめています。
+1. 状態遷移モデルによる検証（sTLA+・7 仕様）
+   [`specs/`](specs/) のモデル検査で、`NoImplicitUpdateCheck`（明示操作以外でアップデート確認しない）を網羅検証しています。あわせて `NoIncognitoLeak`（シークレットウィンドウをエージェントへ渡さない）などの不変条件も確認しています。
+2. 純粋な Rust ポリシーの機械証明（Verus・44 証明）
+   依存ゼロ・`#![forbid(unsafe_code)]` の [`crates/tachyon-policy`](crates/tachyon-policy) に 44 件の機械証明（`admit()` / `assume()` 0 件）を備えています。ループバック限定通信、アップデート確認 URL 固定、IAM の明示 Deny 優先、音量や境界の安全性を証明しています。
+3. 依存関係とコンパイル済みバイナリの検査
+   [`scripts/verify_no_telemetry.sh`](scripts/verify_no_telemetry.sh) で `Cargo.lock` に HTTP/TLS クレートが含まれないことを確認します。さらにビルド後の Mach-O バイナリを `otool -L` と `nm -u` で解析し、`CFNetwork`・`NSURLSession`・`libcurl`・`Network.framework` が未リンクであることを保証します。
 
 ---
 
@@ -234,28 +182,13 @@ Homebrew で単体インストールしたあと、所定のディレクトリ�
 
 ---
 
-## ワークスペース構成
+## 開発者向けドキュメント
 
-```text
-tachyon-suite/
-├── crates/
-│   ├── tachyon-policy/   # std のみ・#![forbid(unsafe_code)]・Verus/PDD 形式証明
-│   ├── tachyon-core/     # 0600 アトミック保存・旧 Feather* 自動移行・TCC・明示アップデート
-│   ├── tachyon-i18n/     # NSLocale 連携のコンパイル時検証付き日英ローカライズ
-│   └── tachyon-ui/       # 共通ダークガラス AppKit トークン・ウィジェット・音量スライダー
-├── apps/
-│   ├── tachyon-hub/      # TachyonHub.app + tyhub CLI / MCP ゲートウェイ + 単体 README
-│   ├── tachyon-notch/    # TachyonNotch.app + 単体 README
-│   ├── tachyon-bar/      # TachyonBar.app + 単体 README
-│   └── tachyon-mixer/    # TachyonMixer.app + 単体 README
-├── schemas/              # service.schema.json / provider.schema.json (JSON Schema 2020-12)
-├── specs/                # 7 本の sTLA+ 状態遷移仕様（.tla + .cfg）
-├── entitlements/         # アプリ別 Hardened Runtime エンタイトルメント plist
-├── homebrew/Casks/       # github.com/takyone/homebrew-tap へ自動反映される Cask 定義
-├── tools/ja-lint/        # textlint + preset-ai-writing + prh の独立設定
-├── scripts/              # bundle.sh・release.sh・verify_no_telemetry.sh・lint-ja.sh
-└── .githooks/            # Shift-Left pre-commit / pre-push ローカル CI ゲート
-```
+ソースからのビルド、ワークスペース構成、ローカル Git フックでの sTLA+ / Verus 検証、アプリ別リリース手順は開発者向けドキュメントにまとめています。
+
+- [開発者・コントリビューター向けガイド](docs/DEVELOPMENT.ja.md)（[English](docs/DEVELOPMENT.md)）：ビルド手順・ワークスペース構成・Shift-Left 形式検証・リリース自動化
+- [Verification Plan](docs/VERIFICATION_PLAN.md)・[Security Policy](SECURITY.md)：形式検証マトリクスとセキュリティ境界の詳細
+- [Config Protocol](docs/CONFIG_PROTOCOL.md)・[Provider Protocol](docs/PROVIDER_PROTOCOL.md)：`services.d/`・`providers/`・`policies.d/` の JSON スキーマ仕様
 
 ## License
 

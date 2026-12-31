@@ -4,8 +4,6 @@ TachyonHub unifies live macOS context—built-in adapters (open browser tabs, ru
 
 External apps push compact JSON snapshots to `~/.config/tachyon-hub/providers/<provider-id>.json`. TachyonHub watches that directory with macOS `kqueue` (`EVFILT_VNODE`) so idle CPU stays at **0.0%** with zero polling.
 
-> **Backwards compatibility:** TachyonHub's loader uses `"tachyonhub.provider/v1"` as the canonical protocol identifier and continues to accept legacy `"featherhub.provider/v1"` and `"feathercast.provider/v1"` snapshots seamlessly during transition.
-
 ---
 
 ## Capacity & Display Capping (Filter-First UX)
