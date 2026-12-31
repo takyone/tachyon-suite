@@ -53,16 +53,16 @@ if [[ "${#STAGED_SPECS[@]}" -gt 0 ]]; then
   fi
 fi
 
-# If crates/tachyon-policy/ is staged, run Verus when cargo-verus is installed
+# If crates/tachyon-policy/ is staged, run Verus when verus is installed
 if printf '%s\n' "$STAGED_FILES" | grep -q '^crates/tachyon-policy/'; then
-  if command -v cargo-verus >/dev/null 2>&1; then
-    echo "==> [pre-commit] Running Verus proof check on crates/tachyon-policy..."
-    cargo verus verify -p tachyon-policy
+  if command -v verus >/dev/null 2>&1; then
+    echo "==> [pre-commit] Running Verus proof check on crates/tachyon-policy/src/verus_specs.rs..."
+    verus --crate-type=lib crates/tachyon-policy/src/verus_specs.rs
   elif [[ "$STRICT_FORMAL" == "1" ]]; then
-    echo "Error: cargo-verus is required when TACHYON_STRICT_FORMAL=1. Run ./scripts/bootstrap-verify-tools.sh --install-verus" >&2
+    echo "Error: verus is required when TACHYON_STRICT_FORMAL=1. Run ./scripts/bootstrap-verify-tools.sh --install-verus" >&2
     exit 1
   else
-    echo "Note: cargo-verus not found; skipping Verus check (install via ./scripts/bootstrap-verify-tools.sh --install-verus)"
+    echo "Note: verus not found; skipping Verus check (install via ./scripts/bootstrap-verify-tools.sh --install-verus)"
   fi
 fi
 

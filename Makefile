@@ -10,7 +10,7 @@ check:
 
 verify: check test
 	@if [ -x scripts/verify_no_telemetry.sh ]; then \
-		./scripts/verify_no_telemetry.sh; \
+		./scripts/verify_no_telemetry.sh --workspace; \
 	fi
 	@if command -v stla >/dev/null 2>&1; then \
 		for spec in specs/*.tla; do \
@@ -22,6 +22,12 @@ verify: check test
 		done; \
 	else \
 		echo "Note: stla not found in PATH; skipping TLA+ model checks."; \
+	fi
+	@if command -v verus >/dev/null 2>&1; then \
+		echo "==> Verifying crates/tachyon-policy/src/verus_specs.rs"; \
+		verus --crate-type=lib crates/tachyon-policy/src/verus_specs.rs; \
+	else \
+		echo "Note: verus not found in PATH; skipping Verus proofs."; \
 	fi
 
 build:
@@ -35,22 +41,8 @@ bundle: build
 		exit 1; \
 	fi
 
-install: bundle
-	@for name in Hub Notch Bar Mixer; do \
-		app_dir="dist/Tachyon$${name}.app"; \
-		lower="$$(printf '%s' "$$name" | tr '[:upper:]' '[:lower:]')"; \
-		if [ -d "$$app_dir" ]; then \
-			pkill -x "tachyon-$$lower" 2>/dev/null || true; \
-			rm -rf "/Applications/Tachyon$${name}.app"; \
-			cp -R "$$app_dir" /Applications/; \
-			echo "Installed Tachyon$${name}.app to /Applications"; \
-		fi; \
-	done
-	@if [ -x /Applications/TachyonHub.app/Contents/MacOS/tachyon-hub ]; then \
-		mkdir -p "$$HOME/.local/bin"; \
-		ln -sf /Applications/TachyonHub.app/Contents/MacOS/tachyon-hub "$$HOME/.local/bin/tachyonctl"; \
-		echo "Linked ~/.local/bin/tachyonctl"; \
-	fi
+install:
+	@./scripts/bundle.sh $(APP) --install
 
 hooks:
 	@if [ -d .githooks ]; then \

@@ -11,7 +11,7 @@ Rather than scaling up brittle combinatorial unit-test matrices to chase edge ca
 | Layer | Tooling | What It Verifies | Where It Runs |
 |---|---|---|---|
 | **1. State-Machine Models** | **sTLA+** (`stla tlc`, native binary, zero Java) | Reachability of all 7 multi-step state machines across permissions, IPC/gateway tasks, power assertions, backups, and audio taps | On-demand (`make verify`) and CI (`ubuntu-latest`, a few seconds total) |
-| **2. Pure Rust Proofs** | **PDD Kit / Verus** (`cargo verus verify`) on `crates/tachyon-policy` | Mathematical postconditions on pure Rust functions (IAM precedence, task monotonicity, bounds clamping, snap containment, process/volume guards) | On-demand and CI (`ubuntu-latest`) via `#[cfg(verus_only)]` |
+| **2. Pure Rust Proofs** | **PDD Kit / Verus** (`verus --crate-type=lib`) on `crates/tachyon-policy` | Mathematical postconditions (39 verified proofs) on pure Rust functions (IAM precedence, task monotonicity, bounds clamping, snap containment, process/volume guards) | On-demand and CI (`ubuntu-latest`) via `crates/tachyon-policy/src/verus_specs.rs` |
 | **3. Fast Unit Tests** | `RUSTFLAGS="-D warnings" cargo test --workspace --locked` | Concrete edge cases, string/URL/header parsing, secret scrubbing, and serialization round-trips | Local `pre-commit` / `pre-push` and CI (sub-second for `tachyon-policy`) |
 | **4. Static & Binary Audit** | `scripts/verify_no_telemetry.sh` (`Cargo.lock`, source scan, `otool -L`, `nm -u`) | Dependency hygiene, loopback-only network boundaries, and linked macOS frameworks in compiled release binaries | Local `make verify` and release CI (`macos-15`) |
 
@@ -95,6 +95,6 @@ RUSTFLAGS="-D warnings" cargo test -p tachyon-policy --locked
 # Full workspace check, unit tests, static audit, and sTLA+ checks (when `stla` is installed)
 make verify
 
-# Verus proof verification (when Verus / `cargo-verus` is installed)
-cargo verus verify -p tachyon-policy
+# Verus proof verification (when Verus is installed)
+verus --crate-type=lib crates/tachyon-policy/src/verus_specs.rs
 ```

@@ -174,7 +174,7 @@ RUSTFLAGS="-D warnings" cargo test --workspace --locked
 | レイヤー | ツール | 確認対象 | 実行タイミング |
 |---|---|---|---|
 | **1. 状態遷移モデル** | **sTLA+**（`stla tlc`・Java 不要） | [`specs/`](specs/) の 7 本の `.tla` 仕様（TCC 同意、Gateway IAM & Polyfill タスク、Notch Keep Awake / メディア状態、Bar 書込前バックアップ、Mixer Tap ライフサイクル） | `pre-commit`（ステージ済み仕様）、`pre-push`・CI で全 7 本 |
-| **2. 純粋 Rust 証明** | **PDD Kit / Verus**（`cargo verus verify`） | [`crates/tachyon-policy`](crates/tachyon-policy)（`#![forbid(unsafe_code)]`・依存ゼロ）の IAM 優先順位、タスク終端不変性、境界クランプ、ウィンドウ収まり、プロセス・音量ガード | `crates/tachyon-policy` 変更時の `pre-commit`、`pre-push`・CI |
+| **2. 純粋 Rust 証明** | **PDD Kit / Verus**（`verus --crate-type=lib`） | [`crates/tachyon-policy`](crates/tachyon-policy)（`#![forbid(unsafe_code)]`・依存ゼロ）の 39 本の機械証明（IAM 優先順位、タスク終端不変性、境界クランプ、ウィンドウ収まり、プロセス・音量ガード） | `crates/tachyon-policy` 変更時の `pre-commit`、`pre-push`・CI |
 | **3. 高速ユニットテスト** | `cargo test --workspace --locked` | URL / ヘッダー検証、秘密値マスク、`0600` アトミック保存、i18n、各アプリの統合テスト | `pre-commit`（`tachyon-policy`・1 秒未満）、`pre-push`・CI で全体 |
 | **4. 静的＆バイナリ検査** | [`scripts/verify_no_telemetry.sh`](scripts/verify_no_telemetry.sh) | `Cargo.lock` 依存検査、ソース検査、`TcpStream` ループバック限定・`curl` 範囲検査、Mach-O バイナリの `otool -L` / `nm -u` 検査 | 毎回 `pre-commit`・`pre-push`・CI・リリースビルド |
 

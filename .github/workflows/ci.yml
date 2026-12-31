@@ -85,13 +85,14 @@ jobs:
         run: |
           echo "$HOME/.local/opt/verus" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/opt/verus:$PATH"
-          if [[ -f "$HOME/.local/opt/verus/rust-toolchain.toml" ]]; then
-            VERUS_RUST="$(awk -F'"' '/^channel/ {print $2; exit}' "$HOME/.local/opt/verus/rust-toolchain.toml")"
+          if [[ -f "$HOME/.local/opt/verus/version.json" ]]; then
+            VERUS_RUST="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["verus"]["toolchain"].split()[0])' "$HOME/.local/opt/verus/version.json")"
             if [[ -n "$VERUS_RUST" ]]; then
               rustup toolchain install "$VERUS_RUST" --profile minimal
             fi
           fi
-          cargo verus verify -p tachyon-policy
+          verus --version
+          verus --crate-type=lib crates/tachyon-policy/src/verus_specs.rs
 
   rust-macos:
     name: macOS Build, Tests & Binary Telemetry Audit

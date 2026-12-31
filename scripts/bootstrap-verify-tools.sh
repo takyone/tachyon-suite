@@ -60,10 +60,10 @@ print_status() {
     echo "  [--] stla        : not installed (sTLA+ zero-Java model checker, vjeux/stlaplus)"
   fi
 
-  if verus_bin="$(find_tool cargo-verus)"; then
-    echo "  [OK] cargo-verus : $verus_bin"
+  if verus_bin="$(find_tool verus)"; then
+    echo "  [OK] verus       : $verus_bin"
   else
-    echo "  [--] cargo-verus : not installed (Verus / PDD Kit Rust verifier, verus-lang/verus)"
+    echo "  [--] verus       : not installed (Verus / PDD Kit Rust verifier, verus-lang/verus)"
   fi
 
   echo ""
@@ -74,7 +74,7 @@ print_status() {
   echo ""
   echo "Optional PDD Kit workflow (githubnext/pdd-kit):"
   echo "  Ensure '$BIN_DIR' is on your PATH, then run:"
-  echo "    cargo verus verify -p tachyon-policy"
+  echo "    verus --crate-type=lib crates/tachyon-policy/src/verus_specs.rs"
   echo "  For strict local hooks that require both tools:"
   echo "    export TACHYON_STRICT_FORMAL=1"
 }
@@ -152,8 +152,17 @@ install_verus() {
     fi
   done
 
+  if [[ -f "$OPT_DIR/verus/version.json" ]] && command -v rustup >/dev/null 2>&1; then
+    local verus_rust
+    verus_rust="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["verus"]["toolchain"].split()[0])' "$OPT_DIR/verus/version.json" 2>/dev/null || true)"
+    if [[ -n "$verus_rust" ]]; then
+      echo "==> Ensuring Verus Rust toolchain ($verus_rust)..."
+      rustup toolchain install "$verus_rust" --profile minimal >/dev/null || true
+    fi
+  fi
+
   echo "  ✓ Installed Verus -> $OPT_DIR/verus (linked in $BIN_DIR)"
-  echo "  Ensure '$BIN_DIR' is on your PATH, then run: cargo verus verify -p tachyon-policy"
+  echo "  Ensure '$BIN_DIR' is on your PATH, then run: verus --crate-type=lib crates/tachyon-policy/src/verus_specs.rs"
 }
 
 usage() {

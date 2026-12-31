@@ -36,13 +36,13 @@ else
 fi
 
 echo "==> [pre-push] 4/4 Verus proof verification (crates/tachyon-policy)..."
-if command -v cargo-verus >/dev/null 2>&1; then
-  cargo verus verify -p tachyon-policy
+if command -v verus >/dev/null 2>&1; then
+  verus --crate-type=lib crates/tachyon-policy/src/verus_specs.rs
 elif [[ "$STRICT_FORMAL" == "1" ]]; then
-  echo "Error: cargo-verus is required when TACHYON_STRICT_FORMAL=1. Run ./scripts/bootstrap-verify-tools.sh --install-verus" >&2
+  echo "Error: verus is required when TACHYON_STRICT_FORMAL=1. Run ./scripts/bootstrap-verify-tools.sh --install-verus" >&2
   exit 1
 else
-  echo "Note: cargo-verus not installed; run './scripts/bootstrap-verify-tools.sh' to enable local Verus checks (or set TACHYON_STRICT_FORMAL=1)."
+  echo "Note: verus not installed; run './scripts/bootstrap-verify-tools.sh' to enable local Verus checks (or set TACHYON_STRICT_FORMAL=1)."
 fi
 
 echo "✓ pre-push checks passed."
