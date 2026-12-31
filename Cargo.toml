@@ -1,0 +1,49 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/tachyon-policy",
+    "crates/tachyon-core",
+    "crates/tachyon-i18n",
+    "crates/tachyon-ui",
+    "apps/tachyon-hub",
+    "apps/tachyon-notch",
+    "apps/tachyon-bar",
+    "apps/tachyon-mixer",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["takyone"]
+repository = "https://github.com/takyone/tachyon-suite"
+
+[workspace.dependencies]
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false }
+objc2-app-kit = { version = "0.3.2", default-features = false }
+objc2-core-foundation = { version = "0.3.2", default-features = false }
+objc2-core-graphics = { version = "0.3.2", default-features = false }
+objc2-quartz-core = { version = "0.3.2", default-features = false }
+block2 = "0.6.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+libc = "0.2.192"
+
+tachyon-policy = { path = "crates/tachyon-policy" }
+tachyon-core = { path = "crates/tachyon-core" }
+tachyon-i18n = { path = "crates/tachyon-i18n" }
+tachyon-ui = { path = "crates/tachyon-ui" }
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_only)', 'cfg(verus_keep_ghost)', 'cfg(pdd_refute)'] }
+
+[workspace.lints.cargo]
+# Allowed during Wave 1-2 until Wave 3 wires apps to tachyon-core and tachyon-ui.
+unused_workspace_dependencies = "allow"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

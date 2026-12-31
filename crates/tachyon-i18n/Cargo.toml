@@ -1,0 +1,24 @@
+[package]
+name = "tachyon-i18n"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Zero-extra-crate bilingual (EN/JA) localization support for Tachyon Suite"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+objc2-foundation = { workspace = true, features = [
+    "std",
+    "NSArray",
+    "NSDistributedNotificationCenter",
+    "NSLocale",
+    "NSNotification",
+    "NSObject",
+    "NSString",
+] }
+
+[lints]
+workspace = true
