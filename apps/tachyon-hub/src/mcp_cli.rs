@@ -7,9 +7,9 @@ use serde_json::{json, Value};
 use tachyon_core::fs_safe::{ensure_private_dir, write_private_file_atomic};
 use tachyon_core::paths::TachyonApp;
 use tachyon_core::updater::{
-    cask_name_for_channel, check_for_update_explicit, detect_install_method,
-    installed_homebrew_apps, open_validated_release_page, run_homebrew_channel_upgrade,
-    InstallMethod, UpdateChannel, UpdateStatus,
+    cask_name_for_channel, check_for_updates_explicit, detect_install_method,
+    detect_installed_version, installed_homebrew_apps, open_validated_release_page,
+    run_homebrew_channel_upgrade, InstallMethod, UpdateChannel, UpdateStatus,
 };
 
 use crate::config::{
@@ -3553,6 +3553,14 @@ fn execute_gateway_policy_check_cli(
     code
 }
 
+fn resolve_current_version_for_cli(app: TachyonApp, hub_version: &str) -> Option<String> {
+    if app == TachyonApp::Hub {
+        Some(hub_version.to_string())
+    } else {
+        detect_installed_version(app)
+    }
+}
+
 fn execute_update_cli(
     check_only: bool,
     apps: &[TachyonApp],
@@ -3561,16 +3569,23 @@ fn execute_update_cli(
     json_out: bool,
 ) -> i32 {
     let primary = apps.first().copied().unwrap_or(TachyonApp::Hub);
-    let current_ver = env!("CARGO_PKG_VERSION");
+    let hub_ver = env!("CARGO_PKG_VERSION");
 
     if check_only {
-        let mut results = Vec::new();
+        let targets: Vec<(TachyonApp, Option<String>)> = apps
+            .iter()
+            .copied()
+            .map(|app| (app, resolve_current_version_for_cli(app, hub_ver)))
+            .collect();
+        let mut results = Vec::with_capacity(apps.len());
         let mut had_error = false;
-        for &app in apps {
-            let target_cask = cask_name_for_channel(app, channel);
-            match check_for_update_explicit(app, current_ver, channel, true) {
-                Ok(res) => {
-                    if open_page {
+        match check_for_updates_explicit(&targets, channel, true) {
+            Ok(checks) => {
+                let mut opened_urls: Vec<String> = Vec::new();
+                for (&app, res) in apps.iter().zip(checks) {
+                    let target_cask = cask_name_for_channel(app, channel);
+                    if open_page && !opened_urls.contains(&res.release_url) {
+                        opened_urls.push(res.release_url.clone());
                         let _ = open_validated_release_page(&res.release_url);
                     }
                     results.push(json!({
@@ -3580,8 +3595,11 @@ fn execute_update_cli(
                         "result": res,
                     }));
                 }
-                Err(err) => {
-                    had_error = true;
+            }
+            Err(err) => {
+                had_error = true;
+                for &app in apps {
+                    let target_cask = cask_name_for_channel(app, channel);
                     results.push(json!({
                         "ok": false,
                         "app": app.display_name(),
@@ -3617,7 +3635,7 @@ fn execute_update_cli(
                         let cur = res
                             .get("current_version")
                             .and_then(Value::as_str)
-                            .unwrap_or(current_ver);
+                            .unwrap_or("?");
                         let latest = res.get("latest_version").and_then(Value::as_str);
                         let status = res
                             .get("status")
@@ -3642,6 +3660,20 @@ fn execute_update_cli(
                             }
                             "up_to_date" => {
                                 println!("{app_name} [{ch} -> {cask}]: up to date (v{cur})");
+                            }
+                            "not_installed" => {
+                                if let Some(lat) = latest {
+                                    println!(
+                                        "{app_name} [{ch} -> {cask}]: not installed (latest: v{lat})"
+                                    );
+                                    println!("  Install: {cmd}");
+                                    println!("  Release: {url}");
+                                } else {
+                                    println!(
+                                        "{app_name} [{ch} -> {cask}]: not installed (no matching release published yet for channel `{ch}`)"
+                                    );
+                                    println!("  Releases: {url}");
+                                }
                             }
                             "no_release_published" => {
                                 println!(
@@ -3668,7 +3700,12 @@ fn execute_update_cli(
     }
 
     // Active upgrade mode: check first, then run channel-aware Homebrew upgrade/switch for Homebrew-managed casks.
-    let check = match check_for_update_explicit(primary, current_ver, channel, true) {
+    let primary_ver = resolve_current_version_for_cli(primary, hub_ver);
+    let check = match check_for_updates_explicit(&[(primary, primary_ver)], channel, true)
+        .and_then(|mut list| {
+            list.pop()
+                .ok_or_else(|| "empty update check result".to_string())
+        }) {
         Ok(res) => res,
         Err(err) => {
             if json_out {
@@ -3767,6 +3804,7 @@ fn execute_update_cli(
                 "note": "App was not installed via Homebrew Cask; use Homebrew tap or rebuild from source.",
             }));
         } else {
+            let cur = check.current_version.as_deref().unwrap_or("?");
             match check.status {
                 UpdateStatus::UpdateAvailable => {
                     println!(
@@ -3774,7 +3812,7 @@ fn execute_update_cli(
                         check.app,
                         channel.as_str(),
                         check.cask_name,
-                        check.current_version,
+                        cur,
                         check.latest_version.as_deref().unwrap_or("?")
                     );
                 }
@@ -3782,16 +3820,34 @@ fn execute_update_cli(
                     println!(
                         "{} v{} is up to date on channel `{}` (target cask: {}).",
                         check.app,
-                        check.current_version,
+                        cur,
                         channel.as_str(),
                         check.cask_name
                     );
+                }
+                UpdateStatus::NotInstalled => {
+                    if let Some(lat) = check.latest_version.as_deref() {
+                        println!(
+                            "{} is not installed (latest on `{}`: v{}, target cask: {}).",
+                            check.app,
+                            channel.as_str(),
+                            lat,
+                            check.cask_name
+                        );
+                    } else {
+                        println!(
+                            "{} is not installed (no matching GitHub Release published yet for channel `{}`, target cask: {}).",
+                            check.app,
+                            channel.as_str(),
+                            check.cask_name
+                        );
+                    }
                 }
                 UpdateStatus::NoReleasePublished => {
                     println!(
                         "{} v{} — no matching GitHub Release published yet for channel `{}` (target cask: {}).",
                         check.app,
-                        check.current_version,
+                        cur,
                         channel.as_str(),
                         check.cask_name
                     );
@@ -9837,5 +9893,20 @@ mod tests {
             parse_cli_command(&mk(&["tyhub", "config", "validate", "--json"])).unwrap().unwrap(),
             CliCommand::ConfigValidate { json: true }
         );
+    }
+
+    #[test]
+    fn resolve_current_version_for_cli_never_reuses_hub_version_for_siblings() {
+        assert_eq!(
+            resolve_current_version_for_cli(TachyonApp::Hub, "9.9.9-test.1").as_deref(),
+            Some("9.9.9-test.1")
+        );
+        // Sibling apps must read from installed .app bundles, never reusing Hub's version.
+        for sibling in [TachyonApp::Notch, TachyonApp::Bar, TachyonApp::Mixer] {
+            assert_ne!(
+                resolve_current_version_for_cli(sibling, "9.9.9-test.1").as_deref(),
+                Some("9.9.9-test.1")
+            );
+        }
     }
 }

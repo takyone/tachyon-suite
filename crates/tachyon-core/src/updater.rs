@@ -9,7 +9,9 @@
 //! to `https://api.github.com/repos/takyone/tachyon-suite/releases?per_page=30`.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -20,7 +22,9 @@ use tachyon_policy::updates::{
     parse_app_release_tag, parse_semver_tag, validate_release_api_url, validate_release_page_url,
 };
 
-use crate::paths::TachyonApp;
+use crate::paths::{TachyonApp, home_dir};
+
+const MAX_INFO_PLIST_BYTES: u64 = 256 * 1024;
 
 mod channel_serde {
     use serde::{Deserialize, Deserializer, Serializer};
@@ -65,6 +69,7 @@ pub enum InstallMethod {
     HomebrewCask { cask_name: String },
     StandaloneBundle,
     SourceBuild,
+    NotInstalled,
 }
 
 impl InstallMethod {
@@ -73,6 +78,7 @@ impl InstallMethod {
             Self::HomebrewCask { .. } => "Homebrew Cask",
             Self::StandaloneBundle => "Standalone .app Bundle",
             Self::SourceBuild => "Local Source Build",
+            Self::NotInstalled => "Not Installed",
         }
     }
 
@@ -81,6 +87,7 @@ impl InstallMethod {
             Self::HomebrewCask { .. } => "Homebrew Cask",
             Self::StandaloneBundle => "単体 .app バンドル",
             Self::SourceBuild => "ソースビルド",
+            Self::NotInstalled => "未インストール",
         }
     }
 }
@@ -92,16 +99,17 @@ pub enum UpdateStatus {
     UpToDate,
     UpdateAvailable,
     NoReleasePublished,
+    NotInstalled,
 }
 
-/// Structured result returned by [`check_for_update_explicit`].
+/// Structured result returned by [`check_for_update_explicit`] and [`check_for_updates_explicit`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateCheckResult {
     pub app: String,
     #[serde(with = "channel_serde")]
     pub channel: UpdateChannel,
     pub cask_name: String,
-    pub current_version: String,
+    pub current_version: Option<String>,
     pub latest_version: Option<String>,
     pub latest_tag: Option<String>,
     pub status: UpdateStatus,
@@ -112,8 +120,218 @@ pub struct UpdateCheckResult {
     pub upgrade_command: String,
 }
 
+fn app_bundle_candidates(app: TachyonApp) -> [PathBuf; 2] {
+    let bundle_name = format!("{}.app", app.display_name());
+    [
+        Path::new("/Applications").join(&bundle_name),
+        home_dir().join("Applications").join(&bundle_name),
+    ]
+}
+
+/// Extracts the canonical SemVer string from an Apple XML `Info.plist`.
+///
+/// Prefers top-level `CFBundleShortVersionString` (which carries prerelease
+/// suffixes such as `0.1.1-beta.1`), falling back to `CFBundleVersion` only if
+/// it parses as a valid SemVer 2.0 version via [`parse_semver_tag`].
+pub fn parse_info_plist_version(xml: &str) -> Option<String> {
+    let len = xml.len();
+    let mut i = 0usize;
+    let mut dict_depth = 0usize;
+    let mut pending_key: Option<String> = None;
+    let mut short_version: Option<String> = None;
+    let mut bundle_version: Option<String> = None;
+
+    while i < len {
+        let Some(rel_lt) = xml[i..].find('<') else {
+            break;
+        };
+        i += rel_lt;
+
+        if xml[i..].starts_with("<!--") {
+            let Some(end_rel) = xml[i + 4..].find("-->") else {
+                break;
+            };
+            i += 4 + end_rel + 3;
+            continue;
+        }
+        if xml[i..].starts_with("<?") {
+            let Some(end_rel) = xml[i + 2..].find("?>") else {
+                break;
+            };
+            i += 2 + end_rel + 2;
+            continue;
+        }
+        if xml[i..].starts_with("<![CDATA[") {
+            let Some(end_rel) = xml[i + 9..].find("]]>") else {
+                break;
+            };
+            i += 9 + end_rel + 3;
+            continue;
+        }
+        if xml[i..].starts_with("<!") {
+            let Some(end_rel) = xml[i + 2..].find('>') else {
+                break;
+            };
+            i += 2 + end_rel + 1;
+            continue;
+        }
+
+        let Some(end_rel) = xml[i + 1..].find('>') else {
+            break;
+        };
+        let raw_tag = xml[i + 1..i + 1 + end_rel].trim();
+        let after_tag = i + 1 + end_rel + 1;
+
+        if raw_tag.is_empty() {
+            i = after_tag;
+            continue;
+        }
+
+        let is_closing = raw_tag.starts_with('/');
+        let is_self_closing = !is_closing && raw_tag.ends_with('/');
+        let inner = if is_closing {
+            raw_tag[1..].trim()
+        } else if is_self_closing {
+            raw_tag[..raw_tag.len() - 1].trim()
+        } else {
+            raw_tag
+        };
+        let tag_name = inner
+            .split(|c: char| c.is_ascii_whitespace())
+            .next()
+            .unwrap_or("");
+
+        match (is_closing, is_self_closing, tag_name) {
+            (false, false, "dict") => {
+                if dict_depth == 1 {
+                    pending_key = None;
+                }
+                dict_depth += 1;
+                i = after_tag;
+            }
+            (true, false, "dict") => {
+                dict_depth = dict_depth.saturating_sub(1);
+                if dict_depth <= 1 {
+                    pending_key = None;
+                }
+                i = after_tag;
+            }
+            (false, true, "dict") => {
+                if dict_depth == 1 {
+                    pending_key = None;
+                }
+                i = after_tag;
+            }
+            (false, false, "key") if dict_depth == 1 => {
+                let Some(close_rel) = xml[after_tag..].find("</key>") else {
+                    break;
+                };
+                let key_text = xml[after_tag..after_tag + close_rel].trim();
+                pending_key = Some(key_text.to_string());
+                i = after_tag + close_rel + "</key>".len();
+            }
+            (false, false, "string") if dict_depth == 1 => {
+                let Some(close_rel) = xml[after_tag..].find("</string>") else {
+                    break;
+                };
+                let val_text = xml[after_tag..after_tag + close_rel].trim();
+                if let Some(key) = pending_key.take() {
+                    if key == "CFBundleShortVersionString" {
+                        if let Some(ver) = parse_semver_tag(val_text) {
+                            short_version = Some(ver.to_string());
+                        }
+                    } else if key == "CFBundleVersion"
+                        && let Some(ver) = parse_semver_tag(val_text)
+                    {
+                        bundle_version = Some(ver.to_string());
+                    }
+                }
+                i = after_tag + close_rel + "</string>".len();
+            }
+            (false, _, _) if dict_depth == 1 => {
+                pending_key = None;
+                i = after_tag;
+            }
+            _ => {
+                i = after_tag;
+            }
+        }
+    }
+
+    short_version.or(bundle_version)
+}
+
+/// Reads the installed SemVer string from an app bundle's `Info.plist`.
+///
+/// Performs a bounded read (max 256 KiB) of regular files only. Parses Apple XML
+/// plists directly in pure Rust, and falls back to `/usr/bin/plutil` on macOS if
+/// the file is encoded as a binary plist (`bplist...`).
+pub fn read_bundle_short_version(plist_path: &Path) -> Option<String> {
+    let file = File::open(plist_path).ok()?;
+    if !file.metadata().ok()?.file_type().is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_INFO_PLIST_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_INFO_PLIST_BYTES {
+        return None;
+    }
+
+    if bytes.starts_with(b"bplist") {
+        #[cfg(target_os = "macos")]
+        {
+            let canon = std::fs::canonicalize(plist_path).ok()?;
+            if !canon.is_file() {
+                return None;
+            }
+            let output = Command::new("/usr/bin/plutil")
+                .args(["-convert", "xml1", "-o", "-"])
+                .arg(&canon)
+                .output()
+                .ok()?;
+            if !output.status.success() || output.stdout.len() as u64 > MAX_INFO_PLIST_BYTES {
+                return None;
+            }
+            let xml = std::str::from_utf8(&output.stdout).ok()?;
+            return parse_info_plist_version(xml);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            return None;
+        }
+    }
+
+    let xml = std::str::from_utf8(&bytes).ok()?;
+    parse_info_plist_version(xml)
+}
+
+fn detect_installed_version_in_dirs(app: TachyonApp, app_dirs: &[&Path]) -> Option<String> {
+    let bundle_name = format!("{}.app", app.display_name());
+    for dir in app_dirs {
+        let plist_path = dir.join(&bundle_name).join("Contents").join("Info.plist");
+        if let Some(version) = read_bundle_short_version(&plist_path) {
+            return Some(version);
+        }
+    }
+    None
+}
+
+/// Detects the installed SemVer version of `app` by reading
+/// `/Applications/Tachyon*.app/Contents/Info.plist` (falling back to
+/// `~/Applications/Tachyon*.app/Contents/Info.plist`).
+///
+/// Returns `None` when the app bundle is not installed or has no valid SemVer
+/// `CFBundleShortVersionString` / `CFBundleVersion`.
+pub fn detect_installed_version(app: TachyonApp) -> Option<String> {
+    let user_apps = home_dir().join("Applications");
+    detect_installed_version_in_dirs(app, &[Path::new("/Applications"), user_apps.as_path()])
+}
+
 /// Detects whether `app` was installed via Homebrew Cask (either stable
-/// `tachyon-<app>` or beta `tachyon-<app>@beta`), `/Applications`, or a local cargo build.
+/// `tachyon-<app>` or beta `tachyon-<app>@beta`), `/Applications` (or `~/Applications`),
+/// or a local cargo build.
 /// Purely local filesystem inspection (zero network, zero subprocesses).
 pub fn detect_install_method(app: TachyonApp) -> InstallMethod {
     for channel in [UpdateChannel::Stable, UpdateChannel::Beta] {
@@ -127,8 +345,7 @@ pub fn detect_install_method(app: TachyonApp) -> InstallMethod {
         }
     }
 
-    let app_bundle = Path::new("/Applications").join(format!("{}.app", app.display_name()));
-    if app_bundle.is_dir() {
+    if app_bundle_candidates(app).iter().any(|p| p.is_dir()) {
         InstallMethod::StandaloneBundle
     } else {
         InstallMethod::SourceBuild
@@ -154,6 +371,9 @@ pub fn build_upgrade_command(
         InstallMethod::StandaloneBundle | InstallMethod::SourceBuild => {
             format!("brew install --cask {target_cask}  # or pull & ./scripts/bundle.sh --install")
         }
+        InstallMethod::NotInstalled => {
+            format!("brew install --cask {target_cask}")
+        }
     }
 }
 
@@ -177,6 +397,75 @@ pub fn installed_homebrew_apps() -> Vec<TachyonApp> {
 }
 
 /// Performs a single bounded, read-only GitHub Releases lookup strictly after
+/// explicit user action (`explicit_user_trigger == true`) for all requested
+/// `(app, current_version)` pairs on `channel`.
+///
+/// Pass `None` as the version when a sibling app is not installed on disk;
+/// the returned entry reports [`UpdateStatus::NotInstalled`] alongside the
+/// latest available release for `channel`.
+pub fn check_for_updates_explicit(
+    targets: &[(TachyonApp, Option<String>)],
+    channel: UpdateChannel,
+    explicit_user_trigger: bool,
+) -> Result<Vec<UpdateCheckResult>, String> {
+    if !is_update_check_permitted(explicit_user_trigger) {
+        return Err("update check requires an explicit user trigger".into());
+    }
+    if targets.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let api_url = validate_release_api_url(GITHUB_RELEASES_API_URL)?;
+    let (http_status, body) = fetch_github_latest_release_json(api_url)?;
+    if http_status != 200 && http_status != 404 {
+        return Err(format!("GitHub Releases API returned HTTP {http_status}"));
+    }
+
+    let mut results = Vec::with_capacity(targets.len());
+    for (app, current_version) in targets {
+        let app = *app;
+        let mut install_method = detect_install_method(app);
+        if current_version.is_none() && matches!(install_method, InstallMethod::SourceBuild) {
+            install_method = InstallMethod::NotInstalled;
+        }
+        let cask_name = cask_name_for_channel(app, channel).to_string();
+        let upgrade_command = build_upgrade_command(app, channel, &install_method);
+
+        if http_status == 404 {
+            let status = if current_version.is_some() {
+                UpdateStatus::NoReleasePublished
+            } else {
+                UpdateStatus::NotInstalled
+            };
+            results.push(UpdateCheckResult {
+                app: app.display_name().to_string(),
+                channel,
+                cask_name,
+                current_version: current_version.clone(),
+                latest_version: None,
+                latest_tag: None,
+                status,
+                release_url: GITHUB_RELEASES_WEB_PREFIX.to_string(),
+                published_at: None,
+                notes_summary: None,
+                install_method,
+                upgrade_command,
+            });
+        } else {
+            results.push(parse_release_list(
+                app,
+                current_version.as_deref(),
+                channel,
+                &body,
+                install_method,
+                upgrade_command,
+            )?);
+        }
+    }
+    Ok(results)
+}
+
+/// Performs a single bounded, read-only GitHub Releases lookup strictly after
 /// explicit user action (`explicit_user_trigger == true`) for the requested `channel`.
 pub fn check_for_update_explicit(
     app: TachyonApp,
@@ -184,44 +473,14 @@ pub fn check_for_update_explicit(
     channel: UpdateChannel,
     explicit_user_trigger: bool,
 ) -> Result<UpdateCheckResult, String> {
-    if !is_update_check_permitted(explicit_user_trigger) {
-        return Err("update check requires an explicit user trigger".into());
-    }
-
-    let api_url = validate_release_api_url(GITHUB_RELEASES_API_URL)?;
-    let install_method = detect_install_method(app);
-    let cask_name = cask_name_for_channel(app, channel).to_string();
-    let upgrade_command = build_upgrade_command(app, channel, &install_method);
-
-    let (http_status, body) = fetch_github_latest_release_json(api_url)?;
-    if http_status == 404 {
-        return Ok(UpdateCheckResult {
-            app: app.display_name().to_string(),
-            channel,
-            cask_name,
-            current_version: current_version.to_string(),
-            latest_version: None,
-            latest_tag: None,
-            status: UpdateStatus::NoReleasePublished,
-            release_url: GITHUB_RELEASES_WEB_PREFIX.to_string(),
-            published_at: None,
-            notes_summary: None,
-            install_method,
-            upgrade_command,
-        });
-    }
-    if http_status != 200 {
-        return Err(format!("GitHub Releases API returned HTTP {http_status}"));
-    }
-
-    parse_release_list(
-        app,
-        current_version,
+    let mut results = check_for_updates_explicit(
+        &[(app, Some(current_version.to_string()))],
         channel,
-        &body,
-        install_method,
-        upgrade_command,
-    )
+        explicit_user_trigger,
+    )?;
+    results
+        .pop()
+        .ok_or_else(|| "empty update check result".to_string())
 }
 
 #[derive(Debug, Deserialize)]
@@ -242,14 +501,18 @@ struct GithubReleasePayload {
 /// and selects the highest SemVer matching `app` and `channel`.
 fn parse_release_list(
     app: TachyonApp,
-    current_version: &str,
+    current_version: Option<&str>,
     channel: UpdateChannel,
     json_body: &str,
     install_method: InstallMethod,
     upgrade_command: String,
 ) -> Result<UpdateCheckResult, String> {
-    let cur_sem = parse_semver_tag(current_version)
-        .ok_or_else(|| format!("invalid current version: {current_version}"))?;
+    let cur_sem = match current_version {
+        Some(ver) => Some(
+            parse_semver_tag(ver).ok_or_else(|| format!("invalid current version: {ver}"))?,
+        ),
+        None => None,
+    };
     let cask_name = cask_name_for_channel(app, channel).to_string();
 
     // Accept either a JSON array (`/releases?per_page=30`) or single release object (`/releases/latest`).
@@ -297,10 +560,14 @@ fn parse_release_list(
             app: app.display_name().to_string(),
             channel,
             cask_name,
-            current_version: current_version.to_string(),
+            current_version: current_version.map(ToOwned::to_owned),
             latest_version: None,
             latest_tag: None,
-            status: UpdateStatus::NoReleasePublished,
+            status: if cur_sem.is_some() {
+                UpdateStatus::NoReleasePublished
+            } else {
+                UpdateStatus::NotInstalled
+            },
             release_url: GITHUB_RELEASES_WEB_PREFIX.to_string(),
             published_at: None,
             notes_summary: None,
@@ -315,10 +582,10 @@ fn parse_release_list(
         .and_then(|u| validate_release_page_url(u).ok())
         .unwrap_or_else(|| GITHUB_RELEASES_WEB_PREFIX.to_string());
 
-    let status = if is_update_available(cur_sem, latest_sem) {
-        UpdateStatus::UpdateAvailable
-    } else {
-        UpdateStatus::UpToDate
+    let status = match cur_sem {
+        None => UpdateStatus::NotInstalled,
+        Some(cur) if is_update_available(cur, latest_sem) => UpdateStatus::UpdateAvailable,
+        Some(_) => UpdateStatus::UpToDate,
     };
 
     let notes_summary = payload.body.as_deref().and_then(summarize_release_notes);
@@ -327,7 +594,7 @@ fn parse_release_list(
         app: app.display_name().to_string(),
         channel,
         cask_name,
-        current_version: current_version.to_string(),
+        current_version: current_version.map(ToOwned::to_owned),
         latest_version: Some(latest_sem.to_string()),
         latest_tag: Some(tag),
         status,
@@ -619,6 +886,43 @@ pub fn open_validated_release_page(url: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct TempAppsDir {
+        path: PathBuf,
+    }
+
+    impl TempAppsDir {
+        fn new(label: &str) -> Self {
+            static COUNTER: AtomicU64 = AtomicU64::new(0);
+            let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "tachyon-updater-{label}-{}-{id}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).expect("create temp apps dir");
+            Self { path }
+        }
+
+        fn write_bundle_plist(&self, app: TachyonApp, plist_xml: &str) -> PathBuf {
+            let contents = self
+                .path
+                .join(format!("{}.app", app.display_name()))
+                .join("Contents");
+            fs::create_dir_all(&contents).expect("create bundle Contents dir");
+            let plist_path = contents.join("Info.plist");
+            fs::write(&plist_path, plist_xml).expect("write Info.plist");
+            plist_path
+        }
+    }
+
+    impl Drop for TempAppsDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
 
     #[test]
     fn implicit_update_check_is_rejected_without_network() {
@@ -631,6 +935,123 @@ mod tests {
             check_for_update_explicit(TachyonApp::Hub, "0.1.0", UpdateChannel::Beta, false)
                 .unwrap_err();
         assert!(err_beta.contains("explicit user trigger"));
+
+        let err_batch = check_for_updates_explicit(
+            &[
+                (TachyonApp::Hub, Some("0.1.1".to_string())),
+                (TachyonApp::Notch, None),
+            ],
+            UpdateChannel::Stable,
+            false,
+        )
+        .unwrap_err();
+        assert!(err_batch.contains("explicit user trigger"));
+    }
+
+    #[test]
+    fn parse_info_plist_version_extracts_short_version_prerelease_and_ignores_nested_keys() {
+        let stable_plist = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>TachyonNotch</string>
+    <key>CFBundleVersion</key>
+    <string>0.1.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+</dict>
+</plist>"#;
+        assert_eq!(
+            parse_info_plist_version(stable_plist).as_deref(),
+            Some("0.1.0")
+        );
+
+        // Beta plist: CFBundleVersion is 4-part numeric (for Apple notarytool),
+        // while CFBundleShortVersionString holds the SemVer prerelease.
+        let beta_plist = r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <!-- <key>CFBundleShortVersionString</key><string>9.9.9</string> -->
+    <key>CFBundleVersion</key>
+    <string>0.1.1.2</string>
+    <key>Nested</key>
+    <dict>
+        <key>CFBundleShortVersionString</key>
+        <string>8.8.8</string>
+    </dict>
+    <key>SomeArray</key>
+    <array>
+        <string>7.7.7</string>
+    </array>
+    <key>CFBundleShortVersionString</key>
+    <string> 0.1.1-beta.2 </string>
+</dict>
+</plist>"#;
+        assert_eq!(
+            parse_info_plist_version(beta_plist).as_deref(),
+            Some("0.1.1-beta.2")
+        );
+
+        // Fallback to CFBundleVersion when CFBundleShortVersionString is absent and SemVer-valid.
+        let fallback_plist = r#"<plist version="1.0"><dict>
+            <key>CFBundleVersion</key><string>v0.2.3</string>
+        </dict></plist>"#;
+        assert_eq!(
+            parse_info_plist_version(fallback_plist).as_deref(),
+            Some("0.2.3")
+        );
+
+        // Reject 4-part numeric CFBundleVersion when CFBundleShortVersionString is absent.
+        let non_semver_plist = r#"<plist version="1.0"><dict>
+            <key>CFBundleVersion</key><string>0.1.1.1</string>
+        </dict></plist>"#;
+        assert_eq!(parse_info_plist_version(non_semver_plist), None);
+
+        // Self-closing <string/> or array after CFBundleShortVersionString must fail closed.
+        let malformed_value = r#"<plist version="1.0"><dict>
+            <key>CFBundleShortVersionString</key><array><string>1.2.3</string></array>
+        </dict></plist>"#;
+        assert_eq!(parse_info_plist_version(malformed_value), None);
+    }
+
+    #[test]
+    fn detect_installed_version_in_dirs_reads_sibling_bundles_with_priority_order() {
+        let sys_apps = TempAppsDir::new("sys");
+        let user_apps = TempAppsDir::new("user");
+
+        sys_apps.write_bundle_plist(
+            TachyonApp::Notch,
+            r#"<plist version="1.0"><dict>
+                <key>CFBundleShortVersionString</key><string>0.1.0</string>
+            </dict></plist>"#,
+        );
+        user_apps.write_bundle_plist(
+            TachyonApp::Notch,
+            r#"<plist version="1.0"><dict>
+                <key>CFBundleShortVersionString</key><string>0.0.9</string>
+            </dict></plist>"#,
+        );
+        user_apps.write_bundle_plist(
+            TachyonApp::Mixer,
+            r#"<plist version="1.0"><dict>
+                <key>CFBundleShortVersionString</key><string>0.1.2-beta.1</string>
+            </dict></plist>"#,
+        );
+
+        let dirs = [sys_apps.path.as_path(), user_apps.path.as_path()];
+        assert_eq!(
+            detect_installed_version_in_dirs(TachyonApp::Notch, &dirs).as_deref(),
+            Some("0.1.0")
+        );
+        assert_eq!(
+            detect_installed_version_in_dirs(TachyonApp::Mixer, &dirs).as_deref(),
+            Some("0.1.2-beta.1")
+        );
+        assert_eq!(
+            detect_installed_version_in_dirs(TachyonApp::Bar, &dirs),
+            None
+        );
     }
 
     #[test]
@@ -670,7 +1091,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_release_response_detects_newer_and_current_versions() {
+    fn parse_release_response_detects_newer_current_and_not_installed_versions() {
         let json = r###"{
             "tag_name": "v0.2.0",
             "html_url": "https://github.com/takyone/tachyon-suite/releases/tag/v0.2.0",
@@ -679,7 +1100,7 @@ mod tests {
         }"###;
         let res = parse_release_list(
             TachyonApp::Hub,
-            "0.1.0",
+            Some("0.1.0"),
             UpdateChannel::Stable,
             json,
             InstallMethod::HomebrewCask {
@@ -691,13 +1112,14 @@ mod tests {
         assert_eq!(res.status, UpdateStatus::UpdateAvailable);
         assert_eq!(res.channel, UpdateChannel::Stable);
         assert_eq!(res.cask_name, "tachyon-hub");
+        assert_eq!(res.current_version.as_deref(), Some("0.1.0"));
         assert_eq!(res.latest_version.as_deref(), Some("0.2.0"));
         assert_eq!(res.latest_tag.as_deref(), Some("v0.2.0"));
         assert!(res.notes_summary.unwrap().contains("services.d/"));
 
         let same = parse_release_list(
             TachyonApp::Hub,
-            "0.2.0",
+            Some("0.2.0"),
             UpdateChannel::Stable,
             json,
             InstallMethod::StandaloneBundle,
@@ -705,6 +1127,21 @@ mod tests {
         )
         .unwrap();
         assert_eq!(same.status, UpdateStatus::UpToDate);
+
+        let missing = parse_release_list(
+            TachyonApp::Bar,
+            None,
+            UpdateChannel::Stable,
+            json,
+            InstallMethod::NotInstalled,
+            "brew install --cask tachyon-bar".into(),
+        )
+        .unwrap();
+        assert_eq!(missing.status, UpdateStatus::NotInstalled);
+        assert_eq!(missing.current_version, None);
+        assert_eq!(missing.latest_version.as_deref(), Some("0.2.0"));
+        assert_eq!(missing.install_method, InstallMethod::NotInstalled);
+        assert_eq!(missing.upgrade_command, "brew install --cask tachyon-bar");
     }
 
     #[test]
@@ -715,7 +1152,7 @@ mod tests {
         }"#;
         let res = parse_release_list(
             TachyonApp::Notch,
-            "0.1.0",
+            Some("0.1.0"),
             UpdateChannel::Stable,
             json,
             InstallMethod::StandaloneBundle,
@@ -740,7 +1177,7 @@ mod tests {
         // Even when `hub-v0.8.0` had no suffix, GitHub's `prerelease: true` blocks it on Stable.
         let hub = parse_release_list(
             TachyonApp::Hub,
-            "0.1.0",
+            Some("0.1.0"),
             UpdateChannel::Stable,
             list_json,
             InstallMethod::StandaloneBundle,
@@ -755,7 +1192,7 @@ mod tests {
 
         let notch = parse_release_list(
             TachyonApp::Notch,
-            "0.1.0",
+            Some("0.1.0"),
             UpdateChannel::Stable,
             list_json,
             InstallMethod::StandaloneBundle,
@@ -779,7 +1216,7 @@ mod tests {
 
         let beta_check = parse_release_list(
             TachyonApp::Hub,
-            "0.2.0-beta.1",
+            Some("0.2.0-beta.1"),
             UpdateChannel::Beta,
             beta_list,
             InstallMethod::HomebrewCask {
@@ -803,7 +1240,7 @@ mod tests {
 
         let promoted = parse_release_list(
             TachyonApp::Hub,
-            "0.2.0-beta.2",
+            Some("0.2.0-beta.2"),
             UpdateChannel::Beta,
             promoted_list,
             InstallMethod::HomebrewCask {
@@ -927,15 +1364,19 @@ mod tests {
             build_upgrade_command(TachyonApp::Hub, UpdateChannel::Stable, &beta_brew),
             "brew uninstall --cask tachyon-hub@beta && brew install --cask tachyon-hub"
         );
+        assert_eq!(
+            build_upgrade_command(TachyonApp::Bar, UpdateChannel::Stable, &InstallMethod::NotInstalled),
+            "brew install --cask tachyon-bar"
+        );
     }
 
     #[test]
-    fn update_check_result_json_roundtrips_channel() {
+    fn update_check_result_json_roundtrips_channel_and_not_installed() {
         let res = UpdateCheckResult {
             app: "TachyonHub".into(),
             channel: UpdateChannel::Beta,
             cask_name: "tachyon-hub@beta".into(),
-            current_version: "0.1.0".into(),
+            current_version: Some("0.1.0".into()),
             latest_version: Some("0.2.0-beta.1".into()),
             latest_tag: Some("v0.2.0-beta.1".into()),
             status: UpdateStatus::UpdateAvailable,
@@ -948,7 +1389,29 @@ mod tests {
         let encoded = serde_json::to_value(&res).unwrap();
         assert_eq!(encoded["channel"], "beta");
         assert_eq!(encoded["cask_name"], "tachyon-hub@beta");
+        assert_eq!(encoded["current_version"], "0.1.0");
         let decoded: UpdateCheckResult = serde_json::from_value(encoded).unwrap();
         assert_eq!(decoded, res);
+
+        let missing = UpdateCheckResult {
+            app: "TachyonBar".into(),
+            channel: UpdateChannel::Stable,
+            cask_name: "tachyon-bar".into(),
+            current_version: None,
+            latest_version: Some("0.1.0".into()),
+            latest_tag: Some("v0.1.0".into()),
+            status: UpdateStatus::NotInstalled,
+            release_url: GITHUB_RELEASES_WEB_PREFIX.into(),
+            published_at: None,
+            notes_summary: None,
+            install_method: InstallMethod::NotInstalled,
+            upgrade_command: "brew install --cask tachyon-bar".into(),
+        };
+        let encoded_missing = serde_json::to_value(&missing).unwrap();
+        assert!(encoded_missing["current_version"].is_null());
+        assert_eq!(encoded_missing["status"], "not_installed");
+        assert_eq!(encoded_missing["install_method"]["kind"], "not_installed");
+        let decoded_missing: UpdateCheckResult = serde_json::from_value(encoded_missing).unwrap();
+        assert_eq!(decoded_missing, missing);
     }
 }
