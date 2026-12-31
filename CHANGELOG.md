@@ -1,0 +1,13 @@
+# Changelog
+
+All notable changes to Tachyon Suite (`TachyonHub`, `TachyonNotch`, `TachyonBar`, `TachyonMixer`) are documented in this file.
+
+## [v0.1.0] - 2026-12-31
+
+### Initial Public Release
+- **TachyonHub (`0.1.0`)**: Local-first 4-tab launcher (`All | Services | Context | System`), clipboard & screenshot history with on-demand OCR highlight copy, disk audit, Agent-First MCP gateway (Unix socket / DPoP / Bearer, BM25+routing, declarative ACL policies), `tyhub` CLI, and drop-in config directories (`services.d/`, `providers/`, `policies.d/`).
+- **TachyonNotch (`0.1.0`)**: Dynamic Island-style macOS notch HUD with Media controls, Timer / Pomodoro / Keep-Awake (clamshell & battery threshold controls, screen-off trigger), and File Shelf.
+- **TachyonBar (`0.1.0`)**: Native macOS 26+ menu bar icon organizer backed by Apple Control Center settings.
+- **TachyonMixer (`0.1.0`)**: Driverless per-application volume mixer built on Core Audio Process Tap.
+- **Independent Per-App Versioning & Opt-In Updates**: Independent `hub-v*` / `notch-v*` / `bar-v*` / `mixer-v*` tags, explicit-only GUI `Check for Updates…` and `tyhub update` commands, and per-app EN/JA READMEs.
+- **Shift-Left Verification & Zero Telemetry**: 7 `sTLA+` state-machine specs, 44 `Verus` Rust policy proofs (`0` `admit()`/`assume()`), Mach-O binary telemetry audit, Japanese UX/terminology linting (`textlint` + `yomiyasu`), and automated Apple notarization + `takyone/homebrew-tap` Cask publishing.
