@@ -6,6 +6,7 @@
  *   user trigger)
  * - Loopback-only local sockets (zero external network egress)
  * - Symlink-safe private (0600) configuration persistence
+ * - Explicit-trigger update check gating and strict Stable channel pre-release rejection
  *
  * Verified with sTLA+ (native TLC, zero Java):
  *   stla tlc -cleanup -config specs/CommonPermissionsAndNetwork.cfg specs/CommonPermissionsAndNetwork.tla
@@ -22,7 +23,9 @@ VARIABLES
     configWrites,
     symlinkWriteOccurred,
     userRequestedUpdateCheck,
-    updateCheckExecuted
+    updateCheckExecuted,
+    selectedChannel,
+    admittedReleases
 
 vars == <<
     userTriggered,
@@ -32,12 +35,16 @@ vars == <<
     configWrites,
     symlinkWriteOccurred,
     userRequestedUpdateCheck,
-    updateCheckExecuted
+    updateCheckExecuted,
+    selectedChannel,
+    admittedReleases
 >>
 
 Permissions == {"accessibility", "screen_recording", "automation"}
 NetworkDomains == {"loopback", "remote"}
 PathKinds == {"regular", "symlink"}
+UpdateChannels == {"stable", "beta"}
+ReleaseKinds == {"stable", "prerelease"}
 
 TypeOK ==
     /\ userTriggered \subseteq Permissions
@@ -48,8 +55,10 @@ TypeOK ==
     /\ symlinkWriteOccurred \in BOOLEAN
     /\ userRequestedUpdateCheck \in BOOLEAN
     /\ updateCheckExecuted \in BOOLEAN
+    /\ selectedChannel \in UpdateChannels
+    /\ admittedReleases \subseteq (UpdateChannels \X ReleaseKinds)
 
-(* Fail-closed default state: zero prompts, local socket disabled, zero network targets. *)
+(* Fail-closed default state: zero prompts, local socket disabled, zero network targets, Stable channel. *)
 Init ==
     /\ userTriggered = {}
     /\ prompted = {}
@@ -59,13 +68,15 @@ Init ==
     /\ symlinkWriteOccurred = FALSE
     /\ userRequestedUpdateCheck = FALSE
     /\ updateCheckExecuted = FALSE
+    /\ selectedChannel = "stable"
+    /\ admittedReleases = {}
 
 (* User explicitly clicks a permission button in Settings. *)
 UserTriggerPermission(p) ==
     /\ p \in Permissions
     /\ p \notin userTriggered
     /\ userTriggered' = userTriggered \cup {p}
-    /\ UNCHANGED <<prompted, localSocketEnabled, networkTargets, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck, updateCheckExecuted>>
+    /\ UNCHANGED <<prompted, localSocketEnabled, networkTargets, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck, updateCheckExecuted, selectedChannel, admittedReleases>>
 
 (* App invokes the macOS TCC prompt strictly after explicit user action. *)
 RequestTccPrompt(p) ==
@@ -73,27 +84,27 @@ RequestTccPrompt(p) ==
     /\ p \in userTriggered
     /\ p \notin prompted
     /\ prompted' = prompted \cup {p}
-    /\ UNCHANGED <<userTriggered, localSocketEnabled, networkTargets, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck, updateCheckExecuted>>
+    /\ UNCHANGED <<userTriggered, localSocketEnabled, networkTargets, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck, updateCheckExecuted, selectedChannel, admittedReleases>>
 
 (* User revokes or resets a permission workflow. *)
 RevokePermissionConsent(p) ==
     /\ p \in userTriggered
     /\ userTriggered' = userTriggered \ {p}
     /\ prompted' = prompted \ {p}
-    /\ UNCHANGED <<localSocketEnabled, networkTargets, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck, updateCheckExecuted>>
+    /\ UNCHANGED <<localSocketEnabled, networkTargets, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck, updateCheckExecuted, selectedChannel, admittedReleases>>
 
 (* User opts into a local Unix/loopback IPC feature. *)
 EnableLocalSocket ==
     /\ ~localSocketEnabled
     /\ localSocketEnabled' = TRUE
-    /\ UNCHANGED <<userTriggered, prompted, networkTargets, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck, updateCheckExecuted>>
+    /\ UNCHANGED <<userTriggered, prompted, networkTargets, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck, updateCheckExecuted, selectedChannel, admittedReleases>>
 
 (* User disables local IPC: clears active loopback targets immediately. *)
 DisableLocalSocket ==
     /\ localSocketEnabled
     /\ localSocketEnabled' = FALSE
     /\ networkTargets' = {}
-    /\ UNCHANGED <<userTriggered, prompted, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck, updateCheckExecuted>>
+    /\ UNCHANGED <<userTriggered, prompted, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck, updateCheckExecuted, selectedChannel, admittedReleases>>
 
 (* Attempt a network request: validate_loopback_endpoint admits loopback only
  * when opted in, and fails closed on every remote destination. *)
@@ -102,7 +113,7 @@ AttemptNetworkCall(domain) ==
     /\ IF localSocketEnabled /\ domain = "loopback"
        THEN
            /\ networkTargets' = networkTargets \cup {"loopback"}
-           /\ UNCHANGED <<userTriggered, prompted, localSocketEnabled, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck, updateCheckExecuted>>
+           /\ UNCHANGED <<userTriggered, prompted, localSocketEnabled, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck, updateCheckExecuted, selectedChannel, admittedReleases>>
        ELSE
            UNCHANGED vars
 
@@ -113,22 +124,35 @@ WritePrivateConfig(kind) ==
        THEN
            /\ configWrites' = configWrites + 1
            /\ symlinkWriteOccurred' = FALSE
-           /\ UNCHANGED <<userTriggered, prompted, localSocketEnabled, networkTargets, userRequestedUpdateCheck, updateCheckExecuted>>
+           /\ UNCHANGED <<userTriggered, prompted, localSocketEnabled, networkTargets, userRequestedUpdateCheck, updateCheckExecuted, selectedChannel, admittedReleases>>
        ELSE
            UNCHANGED vars
 
-(* User explicitly clicks "Check for Updates..." or runs `tyhub update`. *)
-UserTriggerUpdateCheck ==
+(* User explicitly clicks "Check for Updates..." or runs `tyhub update [--channel stable|beta]`. *)
+UserTriggerUpdateCheck(ch) ==
+    /\ ch \in UpdateChannels
     /\ ~userRequestedUpdateCheck
     /\ userRequestedUpdateCheck' = TRUE
-    /\ UNCHANGED <<userTriggered, prompted, localSocketEnabled, networkTargets, configWrites, symlinkWriteOccurred, updateCheckExecuted>>
+    /\ selectedChannel' = ch
+    /\ UNCHANGED <<userTriggered, prompted, localSocketEnabled, networkTargets, configWrites, symlinkWriteOccurred, updateCheckExecuted, admittedReleases>>
 
 (* App queries the pinned read-only GitHub Releases endpoint strictly after explicit trigger. *)
 ExecutePinnedUpdateCheck ==
     /\ userRequestedUpdateCheck
     /\ ~updateCheckExecuted
     /\ updateCheckExecuted' = TRUE
-    /\ UNCHANGED <<userTriggered, prompted, localSocketEnabled, networkTargets, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck>>
+    /\ UNCHANGED <<userTriggered, prompted, localSocketEnabled, networkTargets, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck, selectedChannel, admittedReleases>>
+
+(* Channel eligibility filter: Stable strictly rejects prereleases; Beta accepts both prereleases and stable releases. *)
+AdmitReleaseCandidate(kind) ==
+    /\ kind \in ReleaseKinds
+    /\ updateCheckExecuted
+    /\ IF selectedChannel = "beta" \/ kind = "stable"
+       THEN
+           /\ admittedReleases' = admittedReleases \cup {<<selectedChannel, kind>>}
+           /\ UNCHANGED <<userTriggered, prompted, localSocketEnabled, networkTargets, configWrites, symlinkWriteOccurred, userRequestedUpdateCheck, updateCheckExecuted, selectedChannel>>
+       ELSE
+           UNCHANGED vars
 
 Next ==
     \/ \E p \in Permissions : UserTriggerPermission(p)
@@ -138,8 +162,9 @@ Next ==
     \/ DisableLocalSocket
     \/ \E d \in NetworkDomains : AttemptNetworkCall(d)
     \/ \E k \in PathKinds : WritePrivateConfig(k)
-    \/ UserTriggerUpdateCheck
+    \/ \E ch \in UpdateChannels : UserTriggerUpdateCheck(ch)
     \/ ExecutePinnedUpdateCheck
+    \/ \E rk \in ReleaseKinds : AdmitReleaseCandidate(rk)
 
 Spec == Init /\ [][Next]_vars
 
@@ -158,5 +183,11 @@ NoSymlinkOverwrite ==
 
 NoImplicitUpdateCheck ==
     updateCheckExecuted => userRequestedUpdateCheck
+
+NoPrereleaseOnStableChannel ==
+    <<"stable", "prerelease">> \notin admittedReleases
+
+ReleaseAdmissionRequiresExplicitCheck ==
+    (admittedReleases # {}) => (userRequestedUpdateCheck /\ updateCheckExecuted)
 
 =============================================================================

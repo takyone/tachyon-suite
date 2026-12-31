@@ -1,7 +1,7 @@
 # Developer & Contributor Guide
 
 <p>
-  <a href="DEVELOPMENT.md"><strong>English</strong></a> · <a href="DEVELOPMENT.ja.md">日本語</a> · <a href="../README.md">Back to README</a> · <a href="VERIFICATION_PLAN.md">Verification Plan</a> · <a href="CONFIG_PROTOCOL.md">Config Protocol</a> · <a href="RELEASE_SETUP.md">Release Setup</a>
+  <a href="DEVELOPMENT.md"><strong>English</strong></a> · <a href="DEVELOPMENT.ja.md">日本語</a> · <a href="../README.md">Back to README</a> · <a href="VERIFICATION_PLAN.md">Verification Plan</a> · <a href="E2E_TESTING.md">E2E Testing</a> · <a href="CONFIG_PROTOCOL.md">Config Protocol</a> · <a href="RELEASE_SETUP.md">Release Setup</a>
 </p>
 
 This guide covers building Tachyon Suite from source, workspace architecture, Shift-Left formal verification (`sTLA+` + `Verus`), binary zero-telemetry audits, Japanese UI/docs linting, and independent per-app releases.
@@ -52,8 +52,10 @@ tachyon-suite/
 ├── specs/                # 7 sTLA+ formal state-machine specifications (.tla + .cfg)
 ├── entitlements/         # Per-app Hardened Runtime entitlements plists
 ├── homebrew/Casks/       # Cask templates synced automatically to github.com/takyone/homebrew-tap
-├── tools/ja-lint/        # Isolated textlint + preset-ai-writing + prh configuration
-├── scripts/              # bundle.sh, release.sh, verify_no_telemetry.sh, lint-ja.sh, setup-release-secrets.sh
+├── tools/
+│   ├── ja-lint/          # Isolated textlint + preset-ai-writing + prh configuration
+│   └── e2e/              # Isolated macOS visual & functional E2E suite (e2e + @e2e-dev/desktop)
+├── scripts/              # bundle.sh, release.sh, run-e2e.sh, verify_no_telemetry.sh, lint-ja.sh, setup-release-secrets.sh
 └── .githooks/            # Shift-Left pre-commit & pre-push local CI gates
 ```
 
@@ -125,3 +127,22 @@ git commit -m "release(bar): bar-v0.1.1"
 ```
 
 Pushing a matching tag triggers [`.github/workflows/release.yml`](../.github/workflows/release.yml) to run formal preflight checks, build & Hardened-Runtime sign arm64 bundles, submit to Apple notarization (`xcrun notarytool`), staple & verify Gatekeeper acceptance (`spctl --assess`), publish GitHub Release assets + `SHA256SUMS.txt`, and update affected Casks in `github.com/takyone/homebrew-tap`. See [`docs/RELEASE_SETUP.md`](RELEASE_SETUP.md) for certificate and secret setup.
+
+---
+
+## Beta Channel & macOS Visual E2E Verification
+
+Prerelease builds (`*-beta.*`) are published as GitHub Pre-releases and synced to separate `tachyon-<app>@beta` Homebrew Casks without touching stable Casks. Install a beta build locally via `tyhub update --app <app> --channel beta`, then run the isolated macOS visual & functional E2E suite under [`tools/e2e/`](../tools/e2e/):
+
+```bash
+# Switch one app to the beta channel and install its notarized build
+tyhub update --app hub --channel beta
+
+# Preflight: TypeScript typecheck, zero-telemetry check, e2e doctor, and test list
+./scripts/run-e2e.sh --check
+
+# Run visual & functional E2E tests against installed /Applications/Tachyon*.app
+./scripts/run-e2e.sh --app all
+```
+
+`tools/e2e/` is completely isolated from `Cargo.toml` / `Cargo.lock`, enforces `telemetry: false` plus `E2E_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1`, and requires no paid API keys by default. See [`docs/E2E_TESTING.md`](E2E_TESTING.md) for macOS permissions, snapshot updates (`--update-snapshots`), `--strict-cache`, and optional local ACP agent setup.

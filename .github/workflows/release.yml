@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. hub-v0.1.0, bar-v0.1.1, or suite v0.1.0)"
+        description: "Release tag (e.g. hub-v0.1.1-beta.1, bar-v0.1.1, or suite v0.1.0)"
         required: true
         type: string
 
@@ -28,7 +28,9 @@ jobs:
     name: Preflight Formal Verification (sTLA+ & Verus)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
 
       - name: Run all 7 sTLA+ specifications
         run: |
@@ -55,7 +57,7 @@ jobs:
 
       - name: Cache pinned Verus toolchain
         id: cache-verus
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.local/opt/verus
           key: verus-linux-x86-${{ env.VERUS_VERSION }}
@@ -92,17 +94,24 @@ jobs:
       target_app: ${{ steps.meta.outputs.target_app }}
       tag_prefix: ${{ steps.meta.outputs.tag_prefix }}
       version: ${{ steps.meta.outputs.version }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      channel: ${{ steps.meta.outputs.channel }}
       sha_hub: ${{ steps.checksums.outputs.sha_hub }}
       sha_notch: ${{ steps.checksums.outputs.sha_notch }}
       sha_bar: ${{ steps.checksums.outputs.sha_bar }}
       sha_mixer: ${{ steps.checksums.outputs.sha_mixer }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
 
       - name: Resolve release tag, target app & version
         id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
+          TAG="${INPUT_TAG:-$REF_NAME}"
           case "$TAG" in
             hub-v*)
               TARGET_APP="hub"
@@ -139,10 +148,26 @@ jobs:
               exit 1
               ;;
           esac
+
+          RE_PRERELEASE='^[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$'
+          RE_STABLE='^[0-9]+\.[0-9]+\.[0-9]+$'
+          if [[ "$VERSION" =~ $RE_PRERELEASE ]]; then
+            IS_PRERELEASE="true"
+            CHANNEL="beta"
+          elif [[ "$VERSION" =~ $RE_STABLE ]]; then
+            IS_PRERELEASE="false"
+            CHANNEL="stable"
+          else
+            echo "Unsupported release version '$VERSION' in tag '$TAG' (expected X.Y.Z or X.Y.Z-(alpha|beta|rc).N)" >&2
+            exit 1
+          fi
+
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "target_app=$TARGET_APP" >> "$GITHUB_OUTPUT"
           echo "tag_prefix=$TAG_PREFIX" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
           echo "app_list=$APP_LIST" >> "$GITHUB_OUTPUT"
 
       - name: Verify Apple signing & notarization secrets
@@ -317,6 +342,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
           VERSION: ${{ steps.meta.outputs.version }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
           APP_LIST: ${{ steps.meta.outputs.app_list }}
         run: |
           ASSETS=()
@@ -325,16 +351,25 @@ jobs:
           done
           ASSETS+=("dist/SHA256SUMS.txt")
           NOTES_FILE="docs/release-drafts/${TAG}-notes.md"
+          PRERELEASE_ARGS=()
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            PRERELEASE_ARGS=(--prerelease)
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${ASSETS[@]}" --clobber
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              gh release edit "$TAG" --prerelease
+            fi
           elif [[ -f "$NOTES_FILE" ]]; then
             gh release create "$TAG" "${ASSETS[@]}" \
               --title "Tachyon Suite ${TAG}" \
-              --notes-file "$NOTES_FILE"
+              --notes-file "$NOTES_FILE" \
+              ${PRERELEASE_ARGS[@]+"${PRERELEASE_ARGS[@]}"}
           else
             gh release create "$TAG" "${ASSETS[@]}" \
               --title "Tachyon Suite ${TAG}" \
-              --generate-notes
+              --generate-notes \
+              ${PRERELEASE_ARGS[@]+"${PRERELEASE_ARGS[@]}"}
           fi
 
       - name: Clean up temporary signing material
@@ -362,13 +397,14 @@ jobs:
 
       - name: Checkout tachyon-suite Cask templates
         if: steps.tap-auth.outputs.enabled == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag }}
           path: suite
 
       - name: Checkout takyone/homebrew-tap
         if: steps.tap-auth.outputs.enabled == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: takyone/homebrew-tap
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
@@ -379,6 +415,7 @@ jobs:
         env:
           VERSION: ${{ needs.build-notarize-release.outputs.version }}
           TAG_PREFIX: ${{ needs.build-notarize-release.outputs.tag_prefix }}
+          CHANNEL: ${{ needs.build-notarize-release.outputs.channel }}
           SHA_HUB: ${{ needs.build-notarize-release.outputs.sha_hub }}
           SHA_NOTCH: ${{ needs.build-notarize-release.outputs.sha_notch }}
           SHA_BAR: ${{ needs.build-notarize-release.outputs.sha_bar }}
@@ -388,44 +425,129 @@ jobs:
 
           update_cask() {
             local slug="$1"
-            local sha="$2"
+            local app_key="$2"
+            local sha="$3"
             [[ -n "$sha" ]] || return 0
-            cp "suite/homebrew/Casks/${slug}.rb" "tap/Casks/${slug}.rb"
-            python3 - "tap/Casks/${slug}.rb" "$VERSION" "$TAG_PREFIX" "$sha" <<'PY'
+            local dest_name="${slug}"
+            if [[ "$CHANNEL" == "beta" ]]; then
+              dest_name="${slug}@beta"
+            fi
+            cp "suite/homebrew/Casks/${slug}.rb" "tap/Casks/${dest_name}.rb"
+            python3 - "tap/Casks/${dest_name}.rb" "$slug" "$app_key" "$VERSION" "$TAG_PREFIX" "$sha" "$CHANNEL" <<'PY'
           import re, sys
-          path, version, prefix, sha = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+
+          path, slug, app_key, version, prefix, sha, channel = sys.argv[1:8]
           text = open(path, "r", encoding="utf-8").read()
-          text = re.sub(r'version\s+"[^"]+"', f'version "{version}"', text, count=1)
-          text = re.sub(r'sha256\s+(?::no_check|"[^"]+")', f'sha256 "{sha}"', text, count=1)
-          text = re.sub(
+
+          if channel == "beta":
+              text, n_cask = re.subn(
+                  rf'cask\s+"{re.escape(slug)}"\s+do',
+                  lambda _: f'cask "{slug}@beta" do',
+                  text,
+                  count=1,
+              )
+              assert n_cask == 1, f"Failed to rewrite cask header in {path}"
+
+              beta_regex = f'regex(/^(?:{app_key}-)?v?(\\d+(?:\\.\\d+)+(?:-(?:alpha|beta|rc)\\.\\d+)?)$/i)'
+              text, n_re = re.subn(
+                  r'regex\(/[^/\n]+/i\)',
+                  lambda _: beta_regex,
+                  text,
+                  count=1,
+              )
+              assert n_re == 1, f"Failed to rewrite livecheck regex in {path}"
+
+              if f'conflicts_with cask: "{slug}"' not in text:
+                  text, n_dep = re.subn(
+                      r'^([ \t]*depends_on\b)',
+                      lambda m: f'  conflicts_with cask: "{slug}"\n{m.group(1)}',
+                      text,
+                      count=1,
+                      flags=re.MULTILINE,
+                  )
+                  assert n_dep == 1, f"Failed to insert conflicts_with before depends_on in {path}"
+
+          text, n_ver = re.subn(r'version\s+"[^"]+"', lambda _: f'version "{version}"', text, count=1)
+          assert n_ver == 1, f"Failed to rewrite version in {path}"
+
+          text, n_sha = re.subn(r'sha256\s+(?::no_check|"[^"]+")', lambda _: f'sha256 "{sha}"', text, count=1)
+          assert n_sha == 1, f"Failed to rewrite sha256 in {path}"
+
+          text, n_url = re.subn(
               r'releases/download/(?:(?:hub|notch|bar|mixer)-)?v#\{version\}/',
-              f'releases/download/{prefix}#{{version}}/',
+              lambda _: f'releases/download/{prefix}#{{version}}/',
               text,
               count=1,
           )
+          assert n_url == 1, f"Failed to rewrite download URL in {path}"
+
           open(path, "w", encoding="utf-8").write(text)
           PY
           }
 
-          update_cask tachyon-hub "$SHA_HUB"
-          update_cask tachyon-notch "$SHA_NOTCH"
-          update_cask tachyon-bar "$SHA_BAR"
-          update_cask tachyon-mixer "$SHA_MIXER"
+          update_cask tachyon-hub hub "$SHA_HUB"
+          update_cask tachyon-notch notch "$SHA_NOTCH"
+          update_cask tachyon-bar bar "$SHA_BAR"
+          update_cask tachyon-mixer mixer "$SHA_MIXER"
 
-          ruby -c tap/Casks/tachyon-*.rb
+          for cask in tap/Casks/tachyon-*.rb; do
+            ruby -c "$cask"
+          done
 
       - name: Commit & push updated Casks to takyone/homebrew-tap
         if: steps.tap-auth.outputs.enabled == 'true'
         env:
           TAG: ${{ needs.build-notarize-release.outputs.tag }}
+          CHANNEL: ${{ needs.build-notarize-release.outputs.channel }}
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/tachyon-*.rb
+
+          if [[ "$CHANNEL" == "beta" ]]; then
+            # Guard: prerelease tags must NEVER modify stable Cask definitions
+            if [[ -n "$(git status --porcelain -- 'Casks/tachyon-hub.rb' 'Casks/tachyon-notch.rb' 'Casks/tachyon-bar.rb' 'Casks/tachyon-mixer.rb')" ]]; then
+              echo "Error: stable Cask was unexpectedly modified during beta release ${TAG}" >&2
+              exit 1
+            fi
+            git add -- 'Casks/tachyon-*@beta.rb'
+            COMMIT_MSG="Update Tachyon Suite @beta cask(s) for ${TAG}"
+          else
+            # Guard: stable tags must NEVER modify @beta Cask definitions
+            if [[ -n "$(git status --porcelain -- 'Casks/tachyon-*@beta.rb')" ]]; then
+              echo "Error: @beta Cask was unexpectedly modified during stable release ${TAG}" >&2
+              exit 1
+            fi
+            git add -- Casks/tachyon-hub.rb Casks/tachyon-notch.rb Casks/tachyon-bar.rb Casks/tachyon-mixer.rb
+            COMMIT_MSG="Update Tachyon Suite cask(s) for ${TAG}"
+          fi
+
           if git diff --cached --quiet; then
             echo "Casks are already up to date for ${TAG}."
+            exit 0
+          fi
+
+          git commit -m "$COMMIT_MSG"
+          git pull --rebase origin main
+          if git push origin HEAD:main; then
+            echo "✓ Pushed Cask update directly to takyone/homebrew-tap main."
           else
-            git commit -m "Update Tachyon Suite cask(s) for ${TAG}"
-            git push origin HEAD
+            echo "Direct push to main rejected (likely PR-required ruleset without admin bypass); falling back to branch push."
+            PR_BRANCH="cask-update/${TAG}"
+            git push origin "HEAD:refs/heads/${PR_BRANCH}"
+            if gh pr create --repo takyone/homebrew-tap --base main --head "${PR_BRANCH}" \
+              --title "${COMMIT_MSG}" \
+              --body "Automated Cask update for \`${TAG}\` (channel: \`${CHANNEL}\`)."; then
+              echo "✓ Opened PR on takyone/homebrew-tap from ${PR_BRANCH}."
+            else
+              {
+                echo "### Homebrew Tap Update Pending PR"
+                echo ""
+                echo "Pushed branch \`${PR_BRANCH}\` to \`takyone/homebrew-tap\`. Open and merge the PR:"
+                echo ""
+                echo "- [Create Pull Request on takyone/homebrew-tap](https://github.com/takyone/homebrew-tap/compare/main...${PR_BRANCH}?expand=1)"
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "Opened branch ${PR_BRANCH}; create PR manually via summary link."
+            fi
           fi

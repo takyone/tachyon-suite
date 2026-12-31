@@ -1,7 +1,7 @@
 # 開発者・コントリビューター向けガイド
 
 <p>
-  <a href="DEVELOPMENT.md">English</a> · <a href="DEVELOPMENT.ja.md"><strong>日本語</strong></a> · <a href="../README.ja.md">README へ戻る</a> · <a href="VERIFICATION_PLAN.md">Verification Plan</a> · <a href="CONFIG_PROTOCOL.md">Config Protocol</a> · <a href="RELEASE_SETUP.md">Release Setup</a>
+  <a href="DEVELOPMENT.md">English</a> · <a href="DEVELOPMENT.ja.md"><strong>日本語</strong></a> · <a href="../README.ja.md">README へ戻る</a> · <a href="VERIFICATION_PLAN.md">Verification Plan</a> · <a href="E2E_TESTING.md">E2E Testing</a> · <a href="CONFIG_PROTOCOL.md">Config Protocol</a> · <a href="RELEASE_SETUP.md">Release Setup</a>
 </p>
 
 このドキュメントではソースからのビルド手順、ワークスペース構成、Shift-Left 形式検証（sTLA+ / Verus）、ゼロテレメトリの静的・バイナリ検査、日本語 Lint、アプリ別リリース自動化をまとめています。
@@ -52,8 +52,10 @@ tachyon-suite/
 ├── specs/                # 7 本の sTLA+ 状態遷移仕様（.tla + .cfg）
 ├── entitlements/         # アプリ別 Hardened Runtime エンタイトルメント plist
 ├── homebrew/Casks/       # github.com/takyone/homebrew-tap へ自動反映される Cask 定義
-├── tools/ja-lint/        # textlint + preset-ai-writing + prh の独立設定
-├── scripts/              # bundle.sh・release.sh・verify_no_telemetry.sh・lint-ja.sh
+├── tools/
+│   ├── ja-lint/          # textlint + preset-ai-writing + prh の独立設定
+│   └── e2e/              # macOS ビジュアル E2E テストスイート（e2e + @e2e-dev/desktop）
+├── scripts/              # bundle.sh・release.sh・run-e2e.sh・verify_no_telemetry.sh・lint-ja.sh
 └── .githooks/            # Shift-Left pre-commit / pre-push ローカル CI ゲート
 ```
 
@@ -125,3 +127,22 @@ git commit -m "release(bar): bar-v0.1.1"
 ```
 
 タグを push すると [`.github/workflows/release.yml`](../.github/workflows/release.yml) が起動します。形式検証・arm64 ビルド・署名・Apple 公証・ステープル検証を経て、GitHub Release の公開と `takyone/homebrew-tap` の Cask 更新まで自動で行われます。証明書や Secret の設定手順は [`docs/RELEASE_SETUP.md`](RELEASE_SETUP.md) を参照してください。
+
+---
+
+## ベータ版チャンネルと macOS ビジュアル E2E 検証
+
+プレリリース（`*-beta.*`）は安定版 Cask を変更せず、専用の `tachyon-<app>@beta` Cask と GitHub Pre-release として公開されます。ローカルの Mac で `tyhub update --app <app> --channel beta` を実行して導入したあと、[`tools/e2e/`](../tools/e2e/) の macOS ビジュアル E2E テストで画面表示と操作を検証できます。
+
+```bash
+# ベータ版チャンネルの公証済みビルドをローカル Mac に導入
+tyhub update --app hub --channel beta
+
+# 事前確認（TypeScript 型検査・ゼロテレメトリ設定・e2e doctor・テスト一覧）
+./scripts/run-e2e.sh --check
+
+# /Applications/Tachyon*.app に対してビジュアル E2E テストを実行
+./scripts/run-e2e.sh --app all
+```
+
+`tools/e2e/` は Rust ワークスペース（`Cargo.toml` / `Cargo.lock`）から完全に分離しています。設定ファイルの `telemetry: false` と環境変数 `E2E_TELEMETRY_DISABLED=1 DO_NOT_TRACK=1` でテレメトリを無効化しており、標準構成では有料 API キーも不要です。macOS 権限設定やスナップショット更新（`--update-snapshots`）、任意の ACP エージェント連携は [`docs/E2E_TESTING.md`](E2E_TESTING.md) を参照してください。
