@@ -16,7 +16,7 @@ cask "tachyon-hub" do
   end
 
   depends_on arch: :arm64
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "TachyonHub.app"
   binary "#{appdir}/TachyonHub.app/Contents/MacOS/tachyon-hub", target: "tyhub"
