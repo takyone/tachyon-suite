@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Sync AgentMixer live working set (pending asks, running tasks, active rooms,
-# and recent threads) into a FeatherHub Activity Provider v1 snapshot.
+# and recent threads) into a TachyonHub Activity Provider v1 snapshot.
 #
-# Output: "$HOME/.config/feather-hub/providers/agentmixer.json" (mode 0600)
+# Output: "$HOME/.config/tachyon-hub/providers/agentmixer.json" (mode 0600)
 # Usage:
 #   ./examples/providers/agentmixer-sync.sh
 # Optional environment variables:
@@ -16,7 +16,7 @@ umask 077
 AMX_HOME="${AMX_HOME:-$HOME/.agentmixer}"
 AMX_DB="$AMX_HOME/host/amx.db"
 AMX_THREADS_DIR="$AMX_HOME/threads"
-PROVIDERS_DIR="$HOME/.config/feather-hub/providers"
+PROVIDERS_DIR="$HOME/.config/tachyon-hub/providers"
 OUT_FILE="$PROVIDERS_DIR/agentmixer.json"
 TTL_SECS="${AMX_TTL_SECS:-600}"
 AMX_APP_BUNDLE_ID="${AMX_APP_BUNDLE_ID:-}"
@@ -314,7 +314,7 @@ items.sort(
 items = items[:MAX_ITEMS]
 
 snapshot = {
-    "protocol": "featherhub.provider/v1",
+    "protocol": "tachyonhub.provider/v1",
     "provider": {
         "id": "agentmixer",
         "name": "AgentMixer",

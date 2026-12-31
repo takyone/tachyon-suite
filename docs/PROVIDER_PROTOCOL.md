@@ -1,16 +1,16 @@
-# FeatherHub Activity Provider Protocol (`featherhub.provider/v1`)
+# TachyonHub Activity Provider Protocol (`tachyonhub.provider/v1`)
 
-FeatherHub unifies live macOS context—built-in adapters (open browser tabs, running app windows) and external tools (agent sessions, tasks, music players, editors, issue trackers)—into a single zero-CPU **Activity** stream.
+TachyonHub unifies live macOS context—built-in adapters (open browser tabs, running app windows) and external tools (agent sessions, tasks, music players, editors, issue trackers)—into a single zero-CPU **Activity** stream.
 
-External apps push compact JSON snapshots to `~/.config/feather-hub/providers/<provider-id>.json`. FeatherHub watches that directory with macOS `kqueue` (`EVFILT_VNODE`) so idle CPU stays at **0.0%** with zero polling.
+External apps push compact JSON snapshots to `~/.config/tachyon-hub/providers/<provider-id>.json`. TachyonHub watches that directory with macOS `kqueue` (`EVFILT_VNODE`) so idle CPU stays at **0.0%** with zero polling.
 
-> **Backwards compatibility:** FeatherHub's loader uses `"featherhub.provider/v1"` as the canonical protocol identifier and continues to accept legacy `"feathercast.provider/v1"` snapshots seamlessly during transition.
+> **Backwards compatibility:** TachyonHub's loader uses `"tachyonhub.provider/v1"` as the canonical protocol identifier and continues to accept legacy `"featherhub.provider/v1"` and `"feathercast.provider/v1"` snapshots seamlessly during transition.
 
 ---
 
 ## Capacity & Display Capping (Filter-First UX)
 
-FeatherHub separates **in-memory filterable capacity** from **initial display density** so idle conversation/thread histories stay searchable without cluttering the default view:
+TachyonHub separates **in-memory filterable capacity** from **initial display density** so idle conversation/thread histories stay searchable without cluttering the default view:
 
 | Limit | Value | Scope |
 |---|---|---|
@@ -26,30 +26,30 @@ FeatherHub separates **in-memory filterable capacity** from **initial display de
 Write snapshots to:
 
 ```text
-~/.config/feather-hub/providers/<provider-id>.json
+~/.config/tachyon-hub/providers/<provider-id>.json
 ```
 
 Requirements for producers:
 
-1. Ensure `~/.config/feather-hub/providers` is a regular directory (not a symlink) owned by the current user (`chmod 700`).
+1. Ensure `~/.config/tachyon-hub/providers` is a regular directory (not a symlink) owned by the current user (`chmod 700`).
 2. Write to a hidden temp file in the **same directory** using `mktemp` (`O_CREAT|O_EXCL`; dotfiles are ignored by the loader), set permissions to `0600`, then atomically rename into place:
    ```sh
-   dir="$HOME/.config/feather-hub/providers"
+   dir="$HOME/.config/tachyon-hub/providers"
    mkdir -p -m 700 "$dir" && chmod 700 "$dir"
    tmp="$(mktemp "$dir/.my-tool.json.tmp.XXXXXX")"
    # write JSON to "$tmp"
    chmod 600 "$tmp"
    mv -f "$tmp" "$dir/my-tool.json"
    ```
-3. FeatherHub's `kqueue` watcher coalesces rapid updates over a **120ms debounce window** before reloading.
+3. TachyonHub's `kqueue` watcher coalesces rapid updates over a **120ms debounce window** before reloading.
 
 ---
 
-## JSON Schema (`featherhub.provider/v1`)
+## JSON Schema (`tachyonhub.provider/v1`)
 
 ```json
 {
-  "protocol": "featherhub.provider/v1",
+  "protocol": "tachyonhub.provider/v1",
   "provider": {
     "id": "agentmixer",
     "name": "AgentMixer",
@@ -104,7 +104,7 @@ Requirements for producers:
 
 | Field | Type | Required | Limit / Notes |
 |---|---|---|---|
-| `id` | `string` | Yes | Unique within provider; FeatherHub namespaces it as `<provider.id>:<id>` (unless already prefixed) and truncates to **160 chars**. |
+| `id` | `string` | Yes | Unique within provider; TachyonHub namespaces it as `<provider.id>:<id>` (unless already prefixed) and truncates to **160 chars**. |
 | `title` | `string` | Yes | Primary row title (single-line, truncated to **200 chars**). |
 | `subtitle` | `string` | No | Secondary detail line (single-line, truncated to **300 chars**). |
 | `keywords` | `string[]` | No | Search aliases (max **20 entries**, 64 chars each). |
@@ -114,7 +114,7 @@ Requirements for producers:
 | `action` | `object` | Yes | Tagged action object executed on `↩` (see **Action Types** below). |
 | `copy_text` | `string` | No | Optional quick-copy payload (max 4,096 chars). |
 | `updated_at` | `integer` | No | Item timestamp in Unix seconds (defaults to `provider.updated_at`). |
-| `agent_visibility` | `string` | No | AI agent privacy level: `"default"` (normal), `"hidden"` (visible in FeatherHub Launcher, omitted from MCP/IPC), or `"redacted"` (metadata visible to agents with title masked to `"[Private activity]"` and URL cleared). Built-in browser adapters automatically mark Incognito / Private windows as `"hidden"`, and window adapters mark password managers (`1Password`, `Bitwarden`, `Keychain Access`) as `"hidden"`. |
+| `agent_visibility` | `string` | No | AI agent privacy level: `"default"` (normal), `"hidden"` (visible in TachyonHub Launcher, omitted from MCP/IPC), or `"redacted"` (metadata visible to agents with title masked to `"[Private activity]"` and URL cleared). Built-in browser adapters automatically mark Incognito / Private windows as `"hidden"`, and window adapters mark password managers (`1Password`, `Bitwarden`, `Keychain Access`) as `"hidden"`. |
 
 ---
 
@@ -132,7 +132,7 @@ Requirements for producers:
 
 ### Stale & Expired Lifecycle
 
-FeatherHub prevents crashed or forgotten tools from pinning fake `"Attention"` items forever:
+TachyonHub prevents crashed or forgotten tools from pinning fake `"Attention"` items forever:
 
 1. **Dead PID detection**: If `provider.pid > 1` and `kill(pid, 0)` returns `ESRCH`, the provider is marked `stale: true`.
 2. **TTL staleness**: If `ttl_secs > 0` and `now - updated_at > ttl_secs`, the provider/item is marked stale.
@@ -141,7 +141,7 @@ FeatherHub prevents crashed or forgotten tools from pinning fake `"Attention"` i
 
 ### Query Filter Syntax
 
-Users can filter unified Activity results in FeatherHub using:
+Users can filter unified Activity results in TachyonHub using:
 
 - **App filter + live autocomplete**:
   - Type `app:` or `app:gem` / `app:anti` to see live autocomplete suggestions (`Tab` or `↩` completes `"app:<slug> "`).
@@ -182,13 +182,13 @@ Every item specifies a tagged `action` (`"type"` in `snake_case`):
    - Strictly blocks: `file`, `javascript`, `data`, `vbscript`, `smb`, `cifs`, `afp`, `nfs`, `webdav`, `webdavs`, `ftp`, `ftps`, `sftp`, `applescript`, `scripteditor`, `automator`, `shortcuts`, `x-man-page`, `ssh`, `telnet`, `vnc`, `rdp`, `shell`, `sh`, `bash`, `zsh`, `osascript`, `itms-services`, `blob`, `about`.
    - Rejects all ASCII control characters, newlines, and missing `http(s)` hosts.
 3. **Opt-in `exec` boundary**:
-   - External `exec` actions fail closed unless the user explicitly adds the provider ID to `~/.config/feather-hub/config.json`:
+   - External `exec` actions fail closed unless the user explicitly adds the provider ID to `~/.config/tachyon-hub/config.json`:
      ```json
      {
        "allowed_exec_providers": ["my-trusted-provider"]
      }
      ```
-   - Arguments are passed directly as an `argv` array; FeatherHub never invokes a shell interpreter.
+   - Arguments are passed directly as an `argv` array; TachyonHub never invokes a shell interpreter.
 
 ---
 
@@ -196,19 +196,19 @@ Every item specifies a tagged `action` (`"type"` in `snake_case`):
 
 ### 1. External Push Provider (Any Language)
 
-Write a small script or hook in your app that atomically writes `~/.config/feather-hub/providers/<id>.json`:
+Write a small script or hook in your app that atomically writes `~/.config/tachyon-hub/providers/<id>.json`:
 
 ```sh
 #!/usr/bin/env sh
 set -eu
-dir="$HOME/.config/feather-hub/providers"
+dir="$HOME/.config/tachyon-hub/providers"
 mkdir -p -m 700 "$dir" && chmod 700 "$dir"
 tmp="$(mktemp "$dir/.demo.json.tmp.XXXXXX")"
 now="$(date +%s)"
 
 cat > "$tmp" <<EOF
 {
-  "protocol": "featherhub.provider/v1",
+  "protocol": "tachyonhub.provider/v1",
   "provider": {
     "id": "demo",
     "name": "Demo Tool",
@@ -232,7 +232,7 @@ chmod 600 "$tmp"
 mv -f "$tmp" "$dir/demo.json"
 ```
 
-See [`examples/providers/agentmixer-sync.sh`](../examples/providers/agentmixer-sync.sh) and [`examples/providers/antigravity-sync.sh`](../examples/providers/antigravity-sync.sh) for complete push adapters.
+See [`apps/tachyon-hub/examples/providers/agentmixer-sync.sh`](../apps/tachyon-hub/examples/providers/agentmixer-sync.sh) and [`apps/tachyon-hub/examples/providers/antigravity-sync.sh`](../apps/tachyon-hub/examples/providers/antigravity-sync.sh) for complete push adapters.
 
 You can run a sync script from an app hook, a `launchd` `WatchPaths` agent (zero polling), or on demand.
 

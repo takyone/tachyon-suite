@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Sync Antigravity conversations (running + idle) into a FeatherHub Activity Provider v1 snapshot
+# Sync Antigravity conversations (running + idle) into a TachyonHub Activity Provider v1 snapshot
 # using Antigravity's documented local Connect HTTP+JSON ConversationService API.
 #
 # Requires ANTIGRAVITY_LS_ADDRESS and ANTIGRAVITY_CSRF_TOKEN (provided inside Antigravity shells,
 # hooks, plugins, and automations — never probes undocumented ports or private storage).
 #
-# Output: "$HOME/.config/feather-hub/providers/antigravity.json" (mode 0600)
+# Output: "$HOME/.config/tachyon-hub/providers/antigravity.json" (mode 0600)
 # Optional environment variables:
 #   AGY_APP_BUNDLE_ID   macOS bundle ID to activate (default: "com.google.antigravity")
 #   AGY_MAX_ITEMS       Max conversations to export (default: 500)
@@ -19,7 +19,7 @@ if [ -z "${ANTIGRAVITY_LS_ADDRESS:-}" ] || [ -z "${ANTIGRAVITY_CSRF_TOKEN:-}" ];
     exit 1
 fi
 
-PROVIDERS_DIR="$HOME/.config/feather-hub/providers"
+PROVIDERS_DIR="$HOME/.config/tachyon-hub/providers"
 OUT_FILE="$PROVIDERS_DIR/antigravity.json"
 AGY_APP_BUNDLE_ID="${AGY_APP_BUNDLE_ID:-com.google.antigravity}"
 AGY_MAX_ITEMS="${AGY_MAX_ITEMS:-500}"
@@ -168,7 +168,7 @@ for conv in conversations[:max_items]:
     })
 
 snapshot = {
-    "protocol": "featherhub.provider/v1",
+    "protocol": "tachyonhub.provider/v1",
     "provider": {
         "id": "antigravity",
         "name": "Antigravity",
