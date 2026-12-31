@@ -892,7 +892,7 @@ mod tests {
         let my_uid = unsafe { libc::getuid() };
         let self_pid = std::process::id() as i32;
         assert!(!is_safe_to_terminate(1, self_pid, 0, my_uid, "launchd"));
-        assert!(!is_safe_to_terminate(self_pid, self_pid, my_uid, my_uid, "feather-hub"));
+        assert!(!is_safe_to_terminate(self_pid, self_pid, my_uid, my_uid, "tachyon-hub"));
         assert!(!is_safe_to_terminate(418, self_pid, 0, my_uid, "WindowServer"));
         assert!(!is_safe_to_terminate(999, self_pid, my_uid, my_uid, "Finder"));
         assert!(is_safe_to_terminate(99999, self_pid, my_uid, my_uid, "Safari"));

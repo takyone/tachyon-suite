@@ -4,6 +4,7 @@ use crate::apps::AppEntry;
 use crate::clipboard::ClipboardItem;
 use crate::config::FrecencyStore;
 use crate::fuzzy::{eval_math_expression, format_math_result, fuzzy_score};
+use crate::i18n::HubMsg;
 use crate::jobs::{
     unix_to_local, GatewayExposeMode, JobDef, JobKind, JobRunState, JobRuntimeStatus, McpTransport,
 };
@@ -1054,7 +1055,7 @@ pub fn run_search(
                 title: cmd.title.to_string(),
                 group_meta: "Window Snap".to_string(),
                 metadata: cmd.keywords.to_string(),
-                body: cmd.subtitle.to_string(),
+                body: cmd.subtitle().to_string(),
                 exact_aliases: vec![cmd.id.to_string()],
                 semantic_key: Some(cmd.id.to_string()),
                 prior_boost,
@@ -1298,7 +1299,7 @@ pub fn run_search(
         }
     }
 
-    // 2f. Built-in FeatherHub Utility & Permission Commands
+    // 2f. Built-in TachyonHub Utility & Permission Commands
     if active_cat == FilterCategory::All
         || active_cat == FilterCategory::Scripts
         || active_cat == FilterCategory::Clipboard
@@ -1307,14 +1308,14 @@ pub fn run_search(
             &mut groups,
             "hub-commands",
             "Hub Commands",
-            "FeatherHub built-in commands, permissions, and tools",
-            "command builtin featherhub permission gateway settings manager コマンド 権限 管理",
+            "TachyonHub built-in commands, permissions, and tools",
+            "command builtin tachyonhub tyhub featherhub permission gateway settings manager コマンド 権限 管理",
         );
         let builtins: [(&str, &str, &str, &str, &str, &'static str, ItemPayload); 16] = [
             (
                 "builtin:disk-explorer",
                 "Disk: Storage & File Size Explorer",
-                "フォルダ容量の大きい順ツリー・Spotlight ファイル検索・ゴミ箱移動",
+                HubMsg::CmdDiskExplorerSub.t(),
                 "",
                 "disk storage usage size space file search finder trash clean 容量 ディスク ストレージ ファイル検索 掃除 ゴミ箱",
                 "internaldrive.fill",
@@ -1323,7 +1324,7 @@ pub fn run_search(
             (
                 "builtin:shots-vault",
                 "Shots & Recordings Vault (Auto-delete)",
-                "一時保存スクショ＆画面収録の一覧・編集・OCR・MP4圧縮・自動削除管理 (⇧⌘V → Tab)",
+                HubMsg::CmdShotsVaultSub.t(),
                 "⇧⌘V",
                 "shots vault screenshot recording video movie history gallery temp auto delete ocr スクショ スクリーンショット 収録 録画 動画 一覧 履歴 一時保存 自動削除",
                 "photo.stack.fill",
@@ -1332,7 +1333,7 @@ pub fn run_search(
             (
                 "builtin:toggle-macos-handoff",
                 "Screenshot: Toggle macOS ⌘⇧5 / ⌘⇧4 Intercept (Opt-in)",
-                "macOS 標準の ⌘⇧5 / ⌘⇧4 / ⌘⇧3（スクショ・画面収録）の FeatherHub 引き継ぎを ON/OFF",
+                HubMsg::CmdToggleMacOSHandoffSub.t(),
                 "",
                 "screenshot handoff intercept opt-in toggle macos recording ⌘⇧5 スクショ 収録 連携 オン オフ 切り替え",
                 "switch.2",
@@ -1341,7 +1342,7 @@ pub fn run_search(
             (
                 "builtin:screenshot-area",
                 "Screenshot: Capture Area (Annotate & OCR)",
-                "画面の範囲を選択して撮影し、矢印・モザイク・OCR・ぼかしで注釈編集 (⇧⌘2)",
+                HubMsg::CmdScreenshotAreaSub.t(),
                 "⇧⌘2",
                 "screenshot capture area region snip ocr annotate redact spotlight スクショ スクリーンショット 範囲 キャプチャ 撮影",
                 "camera.viewfinder",
@@ -1350,7 +1351,7 @@ pub fn run_search(
             (
                 "builtin:screenshot-scroll",
                 "Screenshot: Scrolling Capture (Long Page)",
-                "選択範囲を自動スクロール撮影し、固定ヘッダ対応で縦長 PNG に自動結合",
+                HubMsg::CmdScreenshotScrollSub.t(),
                 "",
                 "screenshot scroll scrolling long page stitch capture スクショ スクロール 縦長 連結 ページ全体",
                 "arrow.up.and.down.square.fill",
@@ -1359,7 +1360,7 @@ pub fn run_search(
             (
                 "builtin:screenshot-fullscreen",
                 "Screenshot: Capture Full Screen",
-                "全画面を撮影して注釈エディタで開く（自動保存しないエフェメラル編集）",
+                HubMsg::CmdScreenshotFullSub.t(),
                 "",
                 "screenshot fullscreen display スクショ 全画面 画面キャプチャ",
                 "rectangle.dashed.badge.record",
@@ -1368,7 +1369,7 @@ pub fn run_search(
             (
                 "builtin:screenshot-clipboard",
                 "Screenshot: Annotate Clipboard Image",
-                "クリップボードの画像を注釈エディタで開いて編集・OCR・コピー",
+                HubMsg::CmdScreenshotClipboardSub.t(),
                 "",
                 "screenshot clipboard edit annotate blur mosaic arrow ocr クリップボード 画像 編集 モザイク 矢印",
                 "pencil.and.outline",
@@ -1377,7 +1378,7 @@ pub fn run_search(
             (
                 "builtin:task-manager",
                 "Procs: System Processes (CPU / Memory / Force Quit)",
-                "起動中のアプリ・プロセスの CPU/メモリ監視と強制終了 — System Processes (Procs) (⌃⇧⎋)",
+                HubMsg::CmdTaskManagerSub.t(),
                 "",
                 "procs proc task tasks manager monitor activity cpu memory ram kill force quit process タスクマネージャ リソース 強制終了 プロセス メモリ アクティビティモニタ",
                 "gauge.with.dots.needle.67percent",
@@ -1386,7 +1387,7 @@ pub fn run_search(
             (
                 "builtin:script-manager",
                 "Jobs: Manage Jobs & Services…",
-                "ローカルサーバー・MCP・Cron・One-shot ジョブの作成・起動・ログ・HTTP/MCPテスト管理画面を開く (⌘E)",
+                HubMsg::CmdJobsManagerSub.t(),
                 "⌘E",
                 "jobs services server mcp cron oneshot manager edit icon logs test http ジョブ サーバー 管理 編集 ログ テスト",
                 "wrench.and.screwdriver.fill",
@@ -1398,7 +1399,7 @@ pub fn run_search(
             (
                 "builtin:gateway-settings",
                 "MCP Gateway: Clients × Services…",
-                "AIクライアント別のMCPサービス許可・アイコン・接続コマンド・Gateway ON/OFFを管理 (⌘G)",
+                HubMsg::CmdGatewaySettingsSub.t(),
                 "⌘G",
                 "gateway clients services pairing mcp allowlist profile claude codex cursor antigravity gemini ゲートウェイ クライアント 接続 許可 ペアリング",
                 "network",
@@ -1407,25 +1408,25 @@ pub fn run_search(
             (
                 "builtin:clipboard-drawer",
                 "Clipboard & Shots Drawer",
-                "クリップボード履歴と一時スクショ保管庫を開く",
+                HubMsg::CmdClipboardDrawerSub.t(),
                 "⇧⌘V",
                 "clipboard history クリップボード 履歴 コピー",
                 "doc.on.clipboard.fill",
                 ItemPayload::OpenClipboardDrawer,
             ),
             (
-                "builtin:featherhub-settings",
-                "Settings: FeatherHub Preferences (General / MCP / Clipboard / Permissions)",
-                "FeatherHub のマルチタブ設定画面を開く（⌘, または右上の歯車アイコン）",
+                "builtin:tachyonhub-settings",
+                "Settings: TachyonHub Preferences (General / Language / MCP / Permissions)",
+                HubMsg::CmdHubSettingsSub.t(),
                 "⌘,",
-                "settings preferences config gear options hotkeys mcp permissions 設定 歯車 環境設定",
+                "settings preferences config gear options hotkeys language mcp permissions tachyonhub featherhub 設定 言語 歯車 環境設定",
                 "gearshape.fill",
                 ItemPayload::OpenSettings,
             ),
             (
                 "builtin:mcp-settings",
                 "MCP & Agent Settings (Serve Toggle / Connect / Privacy)",
-                "MCP サーバー ON/OFF・主要エージェントへの接続設定・秘匿フィルタ・監査ログを開く",
+                HubMsg::CmdMcpSettingsSub.t(),
                 "",
                 "mcp agent serve connect claude codex cursor antigravity incognito privacy disk diagnose audit エージェント 連携 プライバシー 秘匿 接続",
                 "bolt.horizontal.circle.fill",
@@ -1434,7 +1435,7 @@ pub fn run_search(
             (
                 "builtin:open-providers",
                 "Activity: Open Providers Folder",
-                "~/.config/feather-hub/providers を Finder で開く（外部アプリ JSON プロバイダ置き場）",
+                HubMsg::CmdOpenProvidersSub.t(),
                 "",
                 "activity provider protocol json folder agentmixer プロバイダ 連携 フォルダ",
                 "dot.radiowaves.left.and.right",
@@ -1442,19 +1443,19 @@ pub fn run_search(
             ),
             (
                 "builtin:reload-index",
-                "FeatherHub: Reload Apps & Jobs",
-                "アプリ一覧と登録ジョブ・外部プロバイダを再スキャン",
+                "TachyonHub: Reload Apps & Jobs",
+                HubMsg::CmdReloadIndexSub.t(),
                 "",
-                "reload refresh rescan jobs 更新 リロード",
+                "reload refresh rescan jobs tachyonhub featherhub 更新 リロード",
                 "arrow.clockwise",
                 ItemPayload::ReloadIndex,
             ),
             (
                 "builtin:open-config",
-                "FeatherHub: Edit Config (Hotkeys, Agent API & Providers)",
-                "~/.config/feather-hub/config.json を開く",
+                "TachyonHub: Edit Config (Hotkeys, Agent API & Providers)",
+                HubMsg::CmdOpenConfigSub.t(),
                 "",
-                "config json settings hotkey semantic embedding agent mcp api 設定",
+                "config json settings hotkey semantic embedding agent mcp api tachyonhub featherhub 設定",
                 "slider.horizontal.3",
                 ItemPayload::OpenConfigFile,
             ),
@@ -1490,9 +1491,9 @@ pub fn run_search(
                 "builtin:perm-accessibility",
                 "Permissions: Accessibility (Window Snap / Auto-Paste / Scroll)",
                 if ax_ok {
-                    "✓ Granted — ↩ Open Privacy & Security → Accessibility".to_string()
+                    HubMsg::PermAccessibilityGrantedSub.t().to_string()
                 } else {
-                    "⚠ Not Granted — ↩ Open Privacy & Security → Accessibility".to_string()
+                    HubMsg::PermAccessibilityNeededSub.t().to_string()
                 },
                 if ax_ok { "✓" } else { "⚠" },
                 "permission permissions grant accessibility privacy settings 権限 許可 アクセシビリティ 整列 自動貼付",
@@ -1503,9 +1504,9 @@ pub fn run_search(
                 "builtin:perm-screen-recording",
                 "Permissions: Screen Recording (Screenshots / Scroll Capture)",
                 if sr_ok {
-                    "✓ Granted — ↩ Open Privacy & Security → Screen & System Audio Recording".to_string()
+                    HubMsg::PermScreenGrantedSub.t().to_string()
                 } else {
-                    "⚠ Not Granted — ↩ Open Privacy & Security → Screen & System Audio Recording".to_string()
+                    HubMsg::PermScreenNeededSub.t().to_string()
                 },
                 if sr_ok { "✓" } else { "⚠" },
                 "permission permissions grant screen recording capture privacy settings 権限 許可 画面収録 スクショ",
@@ -1515,7 +1516,7 @@ pub fn run_search(
             (
                 "builtin:perm-automation",
                 "Permissions: Automation (Browser Tabs — Safari / Chrome / Brave / Arc)",
-                "→ Optional — ↩ Open Privacy & Security → Automation".to_string(),
+                HubMsg::PermAutomationSub.t().to_string(),
                 "→",
                 "permission permissions grant automation apple events browser tabs privacy settings 権限 許可 オートメーション タブ",
                 "gearshape.2.fill",
@@ -1638,7 +1639,7 @@ pub fn run_search(
                     out.push(SearchResult {
                         id: cmd.id.to_string(),
                         title: cmd.title.to_string(),
-                        subtitle: cmd.subtitle.to_string(),
+                        subtitle: cmd.subtitle().to_string(),
                         badge: "Snap".to_string(),
                         shortcut_hint: cmd.shortcut.to_string(),
                         icon_app_path: None,
@@ -1848,7 +1849,7 @@ fn build_empty_home(category: FilterCategory, ctx: &SearchContext<'_>) -> Vec<Se
                 out.push(SearchResult {
                     id: cmd.id.to_string(),
                     title: cmd.title.to_string(),
-                    subtitle: cmd.subtitle.to_string(),
+                    subtitle: cmd.subtitle().to_string(),
                     badge: "Snap".to_string(),
                     shortcut_hint: cmd.shortcut.to_string(),
                     icon_app_path: None,
@@ -1959,7 +1960,7 @@ fn build_empty_home(category: FilterCategory, ctx: &SearchContext<'_>) -> Vec<Se
                 out.push(SearchResult {
                     id: cmd.id.to_string(),
                     title: cmd.title.to_string(),
-                    subtitle: cmd.subtitle.to_string(),
+                    subtitle: cmd.subtitle().to_string(),
                     badge: "Snap".to_string(),
                     shortcut_hint: cmd.shortcut.to_string(),
                     icon_app_path: None,
@@ -2031,7 +2032,7 @@ fn build_empty_home(category: FilterCategory, ctx: &SearchContext<'_>) -> Vec<Se
             let manage_item = SearchResult {
                 id: "builtin:script-manager".to_string(),
                 title: "Manage Jobs & Services…".to_string(),
-                subtitle: "Dev Server・MCP・Cron・One-shot ジョブの作成・ログ・HTTP/MCPテスト管理画面".to_string(),
+                subtitle: HubMsg::CmdJobsManagerShortSub.t().to_string(),
                 badge: "Command".to_string(),
                 shortcut_hint: "⌘E".to_string(),
                 icon_app_path: None,
@@ -2049,7 +2050,7 @@ fn build_empty_home(category: FilterCategory, ctx: &SearchContext<'_>) -> Vec<Se
             let gateway_item = SearchResult {
                 id: "builtin:gateway-settings".to_string(),
                 title: "MCP Gateway: Clients × Services…".to_string(),
-                subtitle: "AIクライアント別のMCPアクセス許可・アイコン・接続コマンドを管理".to_string(),
+                subtitle: HubMsg::CmdGatewaySettingsShortSub.t().to_string(),
                 badge: "Gateway".to_string(),
                 shortcut_hint: "⌘G".to_string(),
                 icon_app_path: None,
@@ -2156,7 +2157,7 @@ pub fn collect_semantic_corpus(apps: &[AppEntry], jobs: &[JobDef]) -> Vec<(Strin
     for cmd in all_snap_commands() {
         items.push((
             cmd.id.to_string(),
-            format!("{} {} {}", cmd.title, cmd.subtitle, cmd.keywords),
+            format!("{} {} {}", cmd.title, cmd.subtitle(), cmd.keywords),
         ));
     }
     for job in jobs {

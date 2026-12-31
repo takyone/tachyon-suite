@@ -35,7 +35,7 @@ pub fn classify_inbox_file(path: &Path) -> Option<InboxMedia> {
 }
 
 /// Configure macOS native `⌘⇧5` / `⌘⇧4` / `⌘⇧3` (`com.apple.screencapture`) to deliver
-/// screenshots AND screen recordings directly to FeatherHub's Inbox instead of cluttering Desktop.
+/// screenshots AND screen recordings directly to TachyonHub's Inbox instead of cluttering Desktop.
 pub fn apply_macos_capture_handoff(enable: bool) -> Result<(), String> {
     if enable {
         let inbox = capture_inbox_dir();

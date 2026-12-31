@@ -1,7 +1,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::fs;
 use std::path::PathBuf;
+
+use tachyon_core::fs_safe::{read_regular_file_capped, write_private_file_atomic};
+use tachyon_core::paths::{ensure_app_support_migrated, TachyonApp};
+
+const MAX_CONFIG_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct BarConfig {
@@ -10,11 +14,11 @@ pub struct BarConfig {
     /// When enabled, apps newly added to macOS Control Center's menu bar list are hidden automatically.
     #[serde(default)]
     pub auto_hide_new_apps: bool,
-    /// Known app keys (`bundle:<id>` or `adhoc:<path>`) already seen by FeatherBar so existing
+    /// Known app keys (`bundle:<id>` or `adhoc:<path>`) already seen by TachyonBar so existing
     /// visible apps and manually restored apps stay visible even when `auto_hide_new_apps` is enabled.
     #[serde(default)]
     pub known_apps: HashSet<String>,
-    /// Journal of bundle IDs hidden by FeatherBar (for display in the floating bar & clean restore).
+    /// Journal of bundle IDs hidden by TachyonBar (for display in the floating bar & clean restore).
     #[serde(default)]
     pub hidden_bundles: HashSet<String>,
 }
@@ -36,13 +40,7 @@ impl Default for BarConfig {
 
 impl BarConfig {
     pub fn app_support_dir() -> Option<PathBuf> {
-        let home = std::env::var_os("HOME")?;
-        Some(
-            PathBuf::from(home)
-                .join("Library")
-                .join("Application Support")
-                .join("FeatherBar"),
-        )
+        Some(ensure_app_support_migrated(TachyonApp::Bar))
     }
 
     pub fn config_path() -> Option<PathBuf> {
@@ -61,21 +59,18 @@ impl BarConfig {
         let Some(path) = Self::config_path() else {
             return Self::default();
         };
-        let Ok(raw) = fs::read_to_string(path) else {
+        let Ok(bytes) = read_regular_file_capped(&path, MAX_CONFIG_BYTES) else {
             return Self::default();
         };
-        serde_json::from_str(&raw).unwrap_or_default()
+        serde_json::from_slice(&bytes).unwrap_or_default()
     }
 
     pub fn save(&self) {
         let Some(path) = Self::config_path() else {
             return;
         };
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
         if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(path, json);
+            let _ = write_private_file_atomic(&path, json.as_bytes());
         }
     }
 }

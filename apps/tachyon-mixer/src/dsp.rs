@@ -1,5 +1,9 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
+use tachyon_policy::{clamp_volume_scalar, effective_volume_gain};
+
+use crate::config::MAX_VOLUME;
+
 /// Per-sample smoothing factor (~5 ms time constant at 48 kHz) to avoid zipper noise.
 const SMOOTH_COEFF: f32 = 0.004;
 
@@ -14,8 +18,8 @@ pub struct GainState {
 
 impl GainState {
     pub fn new(initial_gain: f32, muted: bool) -> Self {
-        let g = initial_gain.clamp(0.0, 1.5);
-        let eff = if muted { 0.0 } else { g };
+        let g = clamp_volume_scalar(initial_gain as f64, MAX_VOLUME as f64) as f32;
+        let eff = effective_volume_gain(g as f64, muted) as f32;
         Self {
             target_gain: AtomicU32::new(g.to_bits()),
             current_gain: AtomicU32::new(eff.to_bits()),
@@ -26,18 +30,16 @@ impl GainState {
     }
 
     pub fn set(&self, volume: f32, muted: bool) {
-        self.target_gain
-            .store(volume.clamp(0.0, 1.5).to_bits(), Ordering::Relaxed);
+        let g = clamp_volume_scalar(volume as f64, MAX_VOLUME as f64) as f32;
+        self.target_gain.store(g.to_bits(), Ordering::Relaxed);
         self.muted.store(muted, Ordering::Relaxed);
     }
 
     #[inline]
     pub fn effective_target(&self) -> f32 {
-        if self.muted.load(Ordering::Relaxed) {
-            0.0
-        } else {
-            f32::from_bits(self.target_gain.load(Ordering::Relaxed))
-        }
+        let muted = self.muted.load(Ordering::Relaxed);
+        let gain = f32::from_bits(self.target_gain.load(Ordering::Relaxed)) as f64;
+        effective_volume_gain(gain, muted) as f32
     }
 
     #[inline]

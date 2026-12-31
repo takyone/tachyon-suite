@@ -4,16 +4,19 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::Sel;
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSBackingStoreType, NSButton, NSColor, NSEvent, NSFont, NSImage, NSImageScaling, NSImageView,
-    NSPanel, NSRunningApplication, NSScreen, NSTextAlignment, NSTextField, NSTrackingArea,
-    NSTrackingAreaOptions, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSButton, NSEvent, NSFont, NSImage, NSImageScaling, NSImageView, NSRunningApplication,
+    NSScreen, NSTextAlignment, NSTrackingArea, NSTrackingAreaOptions, NSView, NSVisualEffectView,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
 use objc2_quartz_core::CATransaction;
+use tachyon_ui::{
+    make_divider, make_glass_backdrop, make_label, tokens, KeyablePanel, PillStyle,
+    TachyonPillButton,
+};
 
 use crate::accessibility::{HiddenAppItem, ManageableAppItem};
+use crate::i18n::BarMsg;
 
 const TILE_SIZE: f64 = 36.0;
 const TILE_GAP: f64 = 6.0;
@@ -73,7 +76,7 @@ impl HoverTileButton {
         btn.setImageScaling(NSImageScaling::ScaleProportionallyDown);
 
         if let Some(layer) = btn.layer() {
-            layer.setCornerRadius(8.0);
+            layer.setCornerRadius(tokens::RADIUS_CONTROL);
             layer.setMasksToBounds(true);
         }
         btn.update_style();
@@ -99,15 +102,13 @@ impl HoverTileButton {
             CATransaction::begin();
             CATransaction::setDisableActions(true);
             if self.ivars().highlighted.get() {
-                let bg =
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.24, 0.78, 0.96, 0.22).CGColor();
-                let border =
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.38, 0.88, 1.0, 0.70).CGColor();
+                let bg = tokens::srgb_color(tokens::RGB_ACCENT_CYAN, 0.22).CGColor();
+                let border = tokens::border_accent().CGColor();
                 layer.setBackgroundColor(Some(&bg));
                 layer.setBorderWidth(1.0);
                 layer.setBorderColor(Some(&border));
             } else if self.ivars().hovered.get() {
-                let bg = NSColor::colorWithCalibratedWhite_alpha(1.0, 0.14).CGColor();
+                let bg = tokens::srgb_color(tokens::RGB_BORDER_HAIRLINE, 0.14).CGColor();
                 layer.setBackgroundColor(Some(&bg));
                 layer.setBorderWidth(0.0);
             } else {
@@ -240,14 +241,11 @@ impl DraggableTileView {
         let tile: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         tile.setWantsLayer(true);
 
-        let tip = format!(
-            "{}\nClick to open • Drag up to menu bar to show",
-            item.app_name
-        );
+        let tip = format!("{}\n{}", item.app_name, BarMsg::TileTooltipAction.t());
         tile.setToolTip(Some(&NSString::from_str(&tip)));
 
         if let Some(layer) = tile.layer() {
-            layer.setCornerRadius(9.0);
+            layer.setCornerRadius(tokens::RADIUS_CONTROL);
             layer.setMasksToBounds(true);
         }
 
@@ -300,11 +298,11 @@ impl DraggableTileView {
             CATransaction::begin();
             CATransaction::setDisableActions(true);
             if self.ivars().dragging.get() {
-                let bg = NSColor::colorWithCalibratedWhite_alpha(1.0, 0.06).CGColor();
+                let bg = tokens::srgb_color(tokens::RGB_BORDER_HAIRLINE, 0.06).CGColor();
                 layer.setBackgroundColor(Some(&bg));
                 self.setAlphaValue(0.30);
             } else if self.ivars().hovered.get() {
-                let bg = NSColor::colorWithCalibratedWhite_alpha(1.0, 0.14).CGColor();
+                let bg = tokens::srgb_color(tokens::RGB_BORDER_HAIRLINE, 0.14).CGColor();
                 layer.setBackgroundColor(Some(&bg));
                 self.setAlphaValue(1.0);
             } else {
@@ -337,7 +335,7 @@ pub struct SetupStatus<'a> {
 
 /// Pure single-row frosted floating bar (+ optional bulk picker opened via gear menu).
 pub struct FloatingBarPanel {
-    panel: Retained<NSPanel>,
+    panel: Retained<KeyablePanel>,
     effect_view: Retained<NSVisualEffectView>,
     outer_highlighted: Cell<bool>,
 }
@@ -345,39 +343,8 @@ pub struct FloatingBarPanel {
 impl FloatingBarPanel {
     pub fn new(mtm: MainThreadMarker) -> Self {
         let initial_rect = CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(280.0, 54.0));
-        let mask = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
-        let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
-            mtm.alloc(),
-            initial_rect,
-            mask,
-            NSBackingStoreType::Buffered,
-            false,
-        );
-        panel.setLevel(26);
-        panel.setOpaque(false);
-        panel.setBackgroundColor(Some(&NSColor::clearColor()));
-        panel.setHasShadow(true);
-        panel.setHidesOnDeactivate(false);
-        panel.setCollectionBehavior(
-            NSWindowCollectionBehavior::CanJoinAllSpaces
-                | NSWindowCollectionBehavior::FullScreenAuxiliary
-                | NSWindowCollectionBehavior::Transient,
-        );
-
-        let effect_view = NSVisualEffectView::initWithFrame(mtm.alloc(), initial_rect);
-        effect_view.setMaterial(NSVisualEffectMaterial::HUDWindow);
-        effect_view.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-        effect_view.setState(NSVisualEffectState::Active);
-        effect_view.setWantsLayer(true);
-
-        if let Some(layer) = effect_view.layer() {
-            layer.setCornerRadius(18.0);
-            layer.setMasksToBounds(true);
-            layer.setBorderWidth(0.75);
-            let border = NSColor::colorWithCalibratedWhite_alpha(1.0, 0.18).CGColor();
-            layer.setBorderColor(Some(&border));
-        }
-
+        let panel = KeyablePanel::new_floating_hud(mtm, initial_rect);
+        let effect_view = make_glass_backdrop(mtm, initial_rect, tokens::RADIUS_WINDOW);
         panel.setContentView(Some(&effect_view));
 
         Self {
@@ -410,12 +377,11 @@ impl FloatingBarPanel {
             CATransaction::setDisableActions(true);
             if active {
                 layer.setBorderWidth(1.8);
-                let border =
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.24, 0.92, 0.66, 0.95).CGColor();
+                let border = tokens::accent_green().CGColor();
                 layer.setBorderColor(Some(&border));
             } else {
                 layer.setBorderWidth(0.75);
-                let border = NSColor::colorWithCalibratedWhite_alpha(1.0, 0.18).CGColor();
+                let border = tokens::border_hairline().CGColor();
                 layer.setBorderColor(Some(&border));
             }
             CATransaction::commit();
@@ -439,13 +405,13 @@ impl FloatingBarPanel {
         let mut banners: Vec<(&str, Sel)> = Vec::new();
         if !setup.plist_access_granted {
             banners.push((
-                "1. Grant Menu Bar App List Access (select plist)  →",
+                BarMsg::BannerGrantPlist.t(),
                 sel!(onGrantPlistAccessClicked:),
             ));
         }
         if !setup.accessibility_granted {
             banners.push((
-                "2. Grant Accessibility (for ⌘/⌥+drag from menu bar)  →",
+                BarMsg::BannerGrantAx.t(),
                 sel!(onGrantAccessibilityClicked:),
             ));
         }
@@ -459,14 +425,14 @@ impl FloatingBarPanel {
         let cols = count.clamp(1, MAX_PER_ROW);
         let rows = count.max(1).div_ceil(MAX_PER_ROW);
 
-        let min_content_w = if banners.is_empty() { 244.0 } else { 318.0 };
+        let min_content_w = if banners.is_empty() { 264.0 } else { 376.0 };
         let icons_w = if count == 0 {
             min_content_w
         } else {
             (cols as f64 * TILE_SIZE + (cols.saturating_sub(1)) as f64 * TILE_GAP)
                 .max(if banners.is_empty() { 0.0 } else { min_content_w })
         };
-        let panel_w = (PADDING_X * 2.0 + icons_w + UTILITY_W).max(304.0);
+        let panel_w = (PADDING_X * 2.0 + icons_w + UTILITY_W).max(324.0);
         let banners_h = if banners.is_empty() {
             0.0
         } else {
@@ -480,9 +446,9 @@ impl FloatingBarPanel {
 
         if hidden_items.is_empty() {
             let empty_text = if setup.plist_access_granted && setup.accessibility_granted {
-                "⌘/⌥+drag here, or click ⚙ → Hide All / Select"
+                BarMsg::EmptyBarReady.t()
             } else {
-                "Complete setup below to hide icons natively"
+                BarMsg::EmptyBarSetup.t()
             };
             let empty_lbl = make_label(
                 mtm,
@@ -492,7 +458,7 @@ impl FloatingBarPanel {
                     CGSize::new(panel_w - PADDING_X * 2.0 - UTILITY_W, 16.0),
                 ),
                 NSFont::systemFontOfSize(11.0),
-                NSColor::secondaryLabelColor(),
+                tokens::text_secondary(),
             );
             self.effect_view.addSubview(&empty_lbl);
         } else {
@@ -515,15 +481,10 @@ impl FloatingBarPanel {
         // Hairline vertical divider + Settings gear
         let div_x = panel_w - PADDING_X - UTILITY_W + 6.0;
         let div_y = top_y - TILE_SIZE + 6.0;
-        let divider = NSView::initWithFrame(
-            mtm.alloc(),
+        let divider = make_divider(
+            mtm,
             CGRect::new(CGPoint::new(div_x, div_y), CGSize::new(1.0, TILE_SIZE - 12.0)),
         );
-        divider.setWantsLayer(true);
-        if let Some(layer) = divider.layer() {
-            let c = NSColor::colorWithCalibratedWhite_alpha(1.0, 0.16).CGColor();
-            layer.setBackgroundColor(Some(&c));
-        }
         self.effect_view.addSubview(&divider);
 
         let gear_btn = HoverTileButton::new(
@@ -535,12 +496,12 @@ impl FloatingBarPanel {
         );
         if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
             &NSString::from_str("gearshape"),
-            Some(&NSString::from_str("Settings & Bulk Actions")),
+            Some(&NSString::from_str(BarMsg::GearA11yLabel.t())),
         ) {
             img.setTemplate(true);
             gear_btn.setImage(Some(&img));
         }
-        gear_btn.setToolTip(Some(&NSString::from_str("Hide All / Select Apps / Settings")));
+        gear_btn.setToolTip(Some(&NSString::from_str(BarMsg::GearTooltip.t())));
         unsafe {
             gear_btn.setTarget(Some(target));
             gear_btn.setAction(Some(sel!(onPanelSettingsClicked:)));
@@ -549,22 +510,20 @@ impl FloatingBarPanel {
 
         let mut cur_y = PADDING_Y + err_extra;
         for (label, action) in banners.into_iter().rev() {
-            let btn = HoverTileButton::new(
+            let btn = TachyonPillButton::new_with_options(
                 mtm,
                 CGRect::new(
                     CGPoint::new(PADDING_X, cur_y),
                     CGSize::new(panel_w - PADDING_X * 2.0, BANNER_H),
                 ),
+                label,
+                PillStyle::Selected,
+                tokens::RADIUS_CONTROL,
+                10.5,
+                0.22,
+                Some(target),
+                Some(action),
             );
-            btn.setTitle(&NSString::from_str(label));
-            btn.setFont(Some(&NSFont::systemFontOfSize(10.5)));
-            btn.setContentTintColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
-                0.45, 0.88, 1.0, 0.95,
-            )));
-            unsafe {
-                btn.setTarget(Some(target));
-                btn.setAction(Some(action));
-            }
             self.effect_view.addSubview(&btn);
             cur_y += BANNER_H + 2.0;
         }
@@ -578,7 +537,7 @@ impl FloatingBarPanel {
                     CGSize::new(panel_w - PADDING_X * 2.0, 16.0),
                 ),
                 NSFont::systemFontOfSize(10.0),
-                NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.65, 0.35, 0.95),
+                tokens::accent_amber(),
             );
             self.effect_view.addSubview(&err_lbl);
         }
@@ -603,7 +562,7 @@ impl FloatingBarPanel {
         }
 
         let cols = 2usize;
-        let chip_w = 166.0;
+        let chip_w = 186.0;
         let chip_h = 34.0;
         let gap = 7.0;
         let pad = 12.0;
@@ -617,56 +576,62 @@ impl FloatingBarPanel {
 
         self.position_panel(mtm, anchor_rect, panel_w, panel_h);
 
-        // Header row: Title + [Hide All] [Show All] [Done]
+        // Header row: Title + [Hide All] [Show All] [Apply]
         let hy = panel_h - pad - header_h + 6.0;
+        let apply_w = 58.0;
+        let show_w = 74.0;
+        let hide_w = 74.0;
+        let btn_gap = 6.0;
+        let apply_x = panel_w - pad - apply_w;
+        let show_x = apply_x - btn_gap - show_w;
+        let hide_x = show_x - btn_gap - hide_w;
+        let title_w = (hide_x - pad - 8.0).max(120.0);
+
         self.effect_view.addSubview(&make_label(
             mtm,
-            "Click apps to hide in bar",
-            CGRect::new(CGPoint::new(pad, hy + 4.0), CGSize::new(150.0, 16.0)),
+            BarMsg::BulkPickerHeader.t(),
+            CGRect::new(CGPoint::new(pad, hy + 4.0), CGSize::new(title_w, 16.0)),
             NSFont::systemFontOfSize_weight(11.5, 0.25),
-            NSColor::labelColor(),
+            tokens::text_primary(),
         ));
 
-        let hide_all_btn = HoverTileButton::new(
+        let hide_all_btn = TachyonPillButton::new_with_options(
             mtm,
-            CGRect::new(CGPoint::new(panel_w - pad - 182.0, hy), CGSize::new(58.0, 24.0)),
+            CGRect::new(CGPoint::new(hide_x, hy), CGSize::new(hide_w, 24.0)),
+            BarMsg::BulkHideAll.t(),
+            PillStyle::Neutral,
+            tokens::RADIUS_CONTROL,
+            10.5,
+            0.22,
+            Some(target),
+            Some(sel!(onBulkHideAllClicked:)),
         );
-        hide_all_btn.setTitle(&NSString::from_str("Hide All"));
-        hide_all_btn.setFont(Some(&NSFont::systemFontOfSize(10.5)));
-        hide_all_btn.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-        unsafe {
-            hide_all_btn.setTarget(Some(target));
-            hide_all_btn.setAction(Some(sel!(onBulkHideAllClicked:)));
-        }
         self.effect_view.addSubview(&hide_all_btn);
 
-        let show_all_btn = HoverTileButton::new(
+        let show_all_btn = TachyonPillButton::new_with_options(
             mtm,
-            CGRect::new(CGPoint::new(panel_w - pad - 120.0, hy), CGSize::new(62.0, 24.0)),
+            CGRect::new(CGPoint::new(show_x, hy), CGSize::new(show_w, 24.0)),
+            BarMsg::BulkShowAll.t(),
+            PillStyle::Neutral,
+            tokens::RADIUS_CONTROL,
+            10.5,
+            0.22,
+            Some(target),
+            Some(sel!(onBulkShowAllClicked:)),
         );
-        show_all_btn.setTitle(&NSString::from_str("Show All"));
-        show_all_btn.setFont(Some(&NSFont::systemFontOfSize(10.5)));
-        show_all_btn.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-        unsafe {
-            show_all_btn.setTarget(Some(target));
-            show_all_btn.setAction(Some(sel!(onBulkShowAllClicked:)));
-        }
         self.effect_view.addSubview(&show_all_btn);
 
-        let done_btn = HoverTileButton::new_styled(
+        let done_btn = TachyonPillButton::new_with_options(
             mtm,
-            CGRect::new(CGPoint::new(panel_w - pad - 56.0, hy), CGSize::new(56.0, 24.0)),
-            true,
+            CGRect::new(CGPoint::new(apply_x, hy), CGSize::new(apply_w, 24.0)),
+            BarMsg::BulkApply.t(),
+            PillStyle::Selected,
+            tokens::RADIUS_CONTROL,
+            11.0,
+            0.26,
+            Some(target),
+            Some(sel!(onBulkPickerDoneClicked:)),
         );
-        done_btn.setTitle(&NSString::from_str("Apply"));
-        done_btn.setFont(Some(&NSFont::systemFontOfSize_weight(11.0, 0.25)));
-        done_btn.setContentTintColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
-            0.48, 0.90, 1.0, 1.0,
-        )));
-        unsafe {
-            done_btn.setTarget(Some(target));
-            done_btn.setAction(Some(sel!(onBulkPickerDoneClicked:)));
-        }
         self.effect_view.addSubview(&done_btn);
 
         // App toggle chips grid
@@ -674,13 +639,13 @@ impl FloatingBarPanel {
         if apps.is_empty() {
             self.effect_view.addSubview(&make_label(
                 mtm,
-                "No third-party menu bar apps found.",
+                BarMsg::BulkEmpty.t(),
                 CGRect::new(
                     CGPoint::new(pad, grid_top - chip_h + 8.0),
                     CGSize::new(panel_w - pad * 2.0, 18.0),
                 ),
                 NSFont::systemFontOfSize(11.5),
-                NSColor::secondaryLabelColor(),
+                tokens::text_secondary(),
             ));
         } else {
             for (idx, app) in apps.iter().enumerate() {
@@ -700,9 +665,9 @@ impl FloatingBarPanel {
                 let prefix = if app.is_hidden { "✓ " } else { "  " };
                 chip.setTitle(&NSString::from_str(&format!("{prefix}{}", app.app_name)));
                 let tint = if app.is_hidden {
-                    NSColor::labelColor()
+                    tokens::text_primary()
                 } else {
-                    NSColor::secondaryLabelColor()
+                    tokens::text_secondary()
                 };
                 chip.setContentTintColor(Some(&tint));
 
@@ -733,7 +698,7 @@ impl FloatingBarPanel {
                     CGSize::new(panel_w - pad * 2.0, 16.0),
                 ),
                 NSFont::systemFontOfSize(10.0),
-                NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.65, 0.35, 0.95),
+                tokens::accent_amber(),
             ));
         }
 
@@ -768,23 +733,4 @@ impl FloatingBarPanel {
             CGSize::new(panel_w, panel_h),
         ));
     }
-}
-
-fn make_label(
-    mtm: MainThreadMarker,
-    text: &str,
-    frame: CGRect,
-    font: Retained<NSFont>,
-    color: Retained<NSColor>,
-) -> Retained<NSTextField> {
-    let lbl = NSTextField::initWithFrame(mtm.alloc(), frame);
-    lbl.setStringValue(&NSString::from_str(text));
-    lbl.setBezeled(false);
-    lbl.setDrawsBackground(false);
-    lbl.setEditable(false);
-    lbl.setSelectable(false);
-    lbl.setFont(Some(&font));
-    lbl.setTextColor(Some(&color));
-    lbl.setAlignment(NSTextAlignment::Left);
-    lbl
 }

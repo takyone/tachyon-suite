@@ -1,5 +1,5 @@
 //! Pure, zero-new-dependency local MCP client detection, snippet generation, and safe
-//! 1-click install/remove engine for FeatherHub's stdio MCP server on macOS.
+//! 1-click install/remove engine for TachyonHub's stdio MCP server on macOS.
 //!
 //! Supported clients:
 //! - Antigravity (`~/.gemini/config/mcp_config.json`)
@@ -10,10 +10,10 @@
 //! - Generic (universal JSON / TOML / stdio command instructions)
 //!
 //! Security guarantees:
-//! - Zero `unsafe` code, zero network/telemetry, zero extra crate dependencies (`std` + `serde_json`).
-//! - Resolves `$HOME/.local/bin/fhub` to an absolute path (never `~` inside JSON/TOML).
+//! - Zero `unsafe` code, zero network calls, zero extra crate dependencies (`std` + `serde_json`).
+//! - Resolves `$HOME/.local/bin/tyhub` to an absolute path (never `~` inside JSON/TOML).
 //! - Refuses symlinks on the target config file, its parent/ancestor directory, and its backup file.
-//! - Creates `<file>.featherhub.bak` before modifying any existing config file.
+//! - Creates `<file>.tachyonhub.bak` before modifying any existing config file.
 //! - Writes atomically via a `0600` sibling temporary file + `fs::rename`.
 //! - Never blindly overwrites malformed JSON.
 
@@ -27,10 +27,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Map, Value, json};
 
-const MCP_SERVER_KEY: &str = "featherhub";
+const MCP_SERVER_KEY: &str = "tachyon-hub";
 const MCP_SERVER_ARG: &str = "--mcp";
 const CLAUDE_CODE_CLI_COMMAND: &str =
-    "claude mcp add --scope user featherhub -- ~/.local/bin/fhub --mcp";
+    "claude mcp add --scope user tachyon-hub -- ~/.local/bin/tyhub --mcp";
 const MAX_CONFIG_BYTES: u64 = 32 * 1024 * 1024;
 
 static TMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -83,18 +83,18 @@ pub struct McpClientStatus {
     pub cli_command: Option<String>,
 }
 
-/// Resolve the absolute path to FeatherHub's installed CLI/MCP binary (`$HOME/.local/bin/fhub`).
+/// Resolve the absolute path to TachyonHub's installed CLI/MCP binary (`$HOME/.local/bin/tyhub`).
 /// Never returns a `~`-relative path because many MCP clients do not perform tilde expansion.
 pub fn featherhub_binary_path() -> String {
     if let Some(home) = home_dir() {
         return home
             .join(".local")
             .join("bin")
-            .join("fhub")
+            .join("tyhub")
             .to_string_lossy()
             .into_owned();
     }
-    "/usr/local/bin/fhub".to_string()
+    "/usr/local/bin/tyhub".to_string()
 }
 
 /// Inspect a specific macOS MCP client's config presence, connection status, and setup instructions.
@@ -167,7 +167,7 @@ pub fn install_client(kind: McpClientKind) -> Result<String, String> {
 pub fn remove_client(kind: McpClientKind) -> Result<String, String> {
     if kind == McpClientKind::Generic {
         return Err(
-            "Generic MCP clients do not support automatic removal. Remove the 'featherhub' entry from your agent's MCP config manually."
+            "Generic MCP clients do not support automatic removal. Remove the 'tachyon-hub' entry from your agent's MCP config manually."
                 .to_string(),
         );
     }
@@ -296,7 +296,7 @@ pub fn upsert_json_mcp(path: &Path, binary_path: &str) -> Result<String, String>
 
     let verb = if existed { "Updated" } else { "Installed" };
     Ok(format!(
-        "{verb} FeatherHub MCP server in {}{backup_note}",
+        "{verb} TachyonHub MCP server in {}{backup_note}",
         path.display()
     ))
 }
@@ -306,20 +306,20 @@ pub fn upsert_json_mcp(path: &Path, binary_path: &str) -> Result<String, String>
 pub fn remove_json_mcp(path: &Path) -> Result<String, String> {
     if !validate_parent_dir(path, false)? {
         return Ok(format!(
-            "FeatherHub MCP server is not configured (no file at {}).",
+            "TachyonHub MCP server is not configured (no file at {}).",
             path.display()
         ));
     }
 
     let Some(existing) = read_regular_file_no_symlink(path)? else {
         return Ok(format!(
-            "FeatherHub MCP server is not configured (no file at {}).",
+            "TachyonHub MCP server is not configured (no file at {}).",
             path.display()
         ));
     };
     if existing.trim().is_empty() {
         return Ok(format!(
-            "FeatherHub MCP server is not configured (empty file at {}).",
+            "TachyonHub MCP server is not configured (empty file at {}).",
             path.display()
         ));
     }
@@ -353,7 +353,7 @@ pub fn remove_json_mcp(path: &Path) -> Result<String, String> {
 
     if !removed {
         return Ok(format!(
-            "FeatherHub MCP server was not present in {}.",
+            "TachyonHub MCP server was not present in {}.",
             path.display()
         ));
     }
@@ -366,7 +366,7 @@ pub fn remove_json_mcp(path: &Path) -> Result<String, String> {
     atomic_write_file(path, serialized.as_bytes())?;
 
     Ok(format!(
-        "Removed FeatherHub MCP server from {} (backup saved to {})",
+        "Removed TachyonHub MCP server from {} (backup saved to {})",
         path.display(),
         bak.display()
     ))
@@ -409,7 +409,7 @@ pub fn upsert_toml_mcp(path: &Path, binary_path: &str) -> Result<String, String>
 
     let verb = if existed { "Updated" } else { "Installed" };
     Ok(format!(
-        "{verb} FeatherHub MCP server in {}{backup_note}",
+        "{verb} TachyonHub MCP server in {}{backup_note}",
         path.display()
     ))
 }
@@ -419,20 +419,20 @@ pub fn upsert_toml_mcp(path: &Path, binary_path: &str) -> Result<String, String>
 pub fn remove_toml_mcp(path: &Path) -> Result<String, String> {
     if !validate_parent_dir(path, false)? {
         return Ok(format!(
-            "FeatherHub MCP server is not configured (no file at {}).",
+            "TachyonHub MCP server is not configured (no file at {}).",
             path.display()
         ));
     }
 
     let Some(existing) = read_regular_file_no_symlink(path)? else {
         return Ok(format!(
-            "FeatherHub MCP server is not configured (no file at {}).",
+            "TachyonHub MCP server is not configured (no file at {}).",
             path.display()
         ));
     };
     if existing.trim().is_empty() {
         return Ok(format!(
-            "FeatherHub MCP server is not configured (empty file at {}).",
+            "TachyonHub MCP server is not configured (empty file at {}).",
             path.display()
         ));
     }
@@ -440,7 +440,7 @@ pub fn remove_toml_mcp(path: &Path) -> Result<String, String> {
     let (updated, removed) = toml_remove_content(&existing);
     if !removed {
         return Ok(format!(
-            "FeatherHub MCP server was not present in {}.",
+            "TachyonHub MCP server was not present in {}.",
             path.display()
         ));
     }
@@ -449,7 +449,7 @@ pub fn remove_toml_mcp(path: &Path) -> Result<String, String> {
     atomic_write_file(path, updated.as_bytes())?;
 
     Ok(format!(
-        "Removed FeatherHub MCP server from {} (backup saved to {})",
+        "Removed TachyonHub MCP server from {} (backup saved to {})",
         path.display(),
         bak.display()
     ))
@@ -496,7 +496,7 @@ fn client_config_path(kind: McpClientKind) -> Option<PathBuf> {
 fn json_snippet(bin: &str) -> String {
     serde_json::to_string_pretty(&json!({
         "mcpServers": {
-            "featherhub": {
+            "tachyon-hub": {
                 "command": bin,
                 "args": [MCP_SERVER_ARG],
             }
@@ -504,7 +504,7 @@ fn json_snippet(bin: &str) -> String {
     }))
     .unwrap_or_else(|_| {
         format!(
-            "{{\n  \"mcpServers\": {{\n    \"featherhub\": {{\n      \"command\": \"{}\",\n      \"args\": [\"--mcp\"]\n    }}\n  }}\n}}",
+            "{{\n  \"mcpServers\": {{\n    \"tachyon-hub\": {{\n      \"command\": \"{}\",\n      \"args\": [\"--mcp\"]\n    }}\n  }}\n}}",
             escape_toml_basic_string(bin)
         )
     })
@@ -512,7 +512,7 @@ fn json_snippet(bin: &str) -> String {
 
 fn toml_snippet(bin: &str) -> String {
     format!(
-        "[mcp_servers.featherhub]\ncommand = \"{}\"\nargs = [\"--mcp\"]",
+        "[mcp_servers.tachyon-hub]\ncommand = \"{}\"\nargs = [\"--mcp\"]",
         escape_toml_basic_string(bin)
     )
 }
@@ -535,14 +535,14 @@ fn build_snippet(kind: McpClientKind, bin: &str) -> String {
 fn build_instructions(kind: McpClientKind) -> String {
     match kind {
         McpClientKind::Antigravity => {
-            "Click Install to add FeatherHub to ~/.gemini/config/mcp_config.json (creates a .featherhub.bak backup first), or copy the JSON snippet below. Reload MCP servers in Antigravity to connect."
+            "Click Install to add TachyonHub to ~/.gemini/config/mcp_config.json (creates a .tachyonhub.bak backup first), or copy the JSON snippet below. Reload MCP servers in Antigravity to connect."
                 .to_string()
         }
         McpClientKind::ClaudeCode => format!(
             "Click Install to update ~/.claude.json, or run the CLI command:\n{CLAUDE_CODE_CLI_COMMAND}"
         ),
         McpClientKind::Codex => {
-            "Click Install to add [mcp_servers.featherhub] to ~/.codex/config.toml (preserving existing comments and sections), or append the TOML block below. Restart Codex to connect."
+            "Click Install to add [mcp_servers.tachyon-hub] to ~/.codex/config.toml (preserving existing comments and sections), or append the TOML block below. Restart Codex to connect."
                 .to_string()
         }
         McpClientKind::ClaudeDesktop => {
@@ -554,7 +554,7 @@ fn build_instructions(kind: McpClientKind) -> String {
                 .to_string()
         }
         McpClientKind::Generic => {
-            "Configure any MCP-compatible AI agent to launch FeatherHub over local stdio using the command, JSON (mcpServers), or TOML (mcp_servers) snippet below."
+            "Configure any MCP-compatible AI agent to launch TachyonHub over local stdio using the command, JSON (mcpServers), or TOML (mcp_servers) snippet below."
                 .to_string()
         }
     }
@@ -566,27 +566,27 @@ fn build_instructions(kind: McpClientKind) -> String {
 
 fn validate_binary_path(binary_path: &str) -> Result<(), String> {
     if binary_path.is_empty() {
-        return Err("FeatherHub binary path must not be empty".to_string());
+        return Err("TachyonHub binary path must not be empty".to_string());
     }
     if binary_path.starts_with('~') {
         return Err(
-            "FeatherHub binary path must be an absolute path (never '~'-relative)".to_string(),
+            "TachyonHub binary path must be an absolute path (never '~'-relative)".to_string(),
         );
     }
     if !Path::new(binary_path).is_absolute() {
         return Err(format!(
-            "FeatherHub binary path must be an absolute path: '{binary_path}'"
+            "TachyonHub binary path must be an absolute path: '{binary_path}'"
         ));
     }
     if binary_path.chars().any(|c| c.is_control()) {
-        return Err("FeatherHub binary path contains forbidden control characters".to_string());
+        return Err("TachyonHub binary path contains forbidden control characters".to_string());
     }
     Ok(())
 }
 
 fn backup_path_for(path: &Path) -> PathBuf {
     let mut os = path.as_os_str().to_os_string();
-    os.push(".featherhub.bak");
+    os.push(".tachyonhub.bak");
     PathBuf::from(os)
 }
 
@@ -912,7 +912,7 @@ fn create_unique_sibling_temp(
 ) -> Result<(PathBuf, File), String> {
     for _ in 0..32 {
         let seq = TMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let tmp_name = format!(".{file_name}.featherhub.tmp.{pid}.{seq}");
+        let tmp_name = format!(".{file_name}.tachyonhub.tmp.{pid}.{seq}");
         let tmp_path = parent.join(tmp_name);
 
         let mut opts = OpenOptions::new();
@@ -1029,7 +1029,7 @@ fn escape_toml_basic_string(s: &str) -> String {
 
 fn render_toml_section(binary_path: &str, nl: &str) -> String {
     let escaped = escape_toml_basic_string(binary_path);
-    format!("[mcp_servers.featherhub]{nl}command = \"{escaped}\"{nl}args = [\"{MCP_SERVER_ARG}\"]{nl}")
+    format!("[mcp_servers.{MCP_SERVER_KEY}]{nl}command = \"{escaped}\"{nl}args = [\"{MCP_SERVER_ARG}\"]{nl}")
 }
 
 fn advance_multiline_state(line: &str, state: &mut MultilineState) {
@@ -1477,7 +1477,7 @@ mod tests {
         }
     }
 
-    const TEST_BIN: &str = "/Users/tester/.local/bin/featherhub";
+    const TEST_BIN: &str = "/Users/tester/.local/bin/tyhub";
 
     #[test]
     fn client_kind_all_and_display_names() {
@@ -1505,7 +1505,7 @@ mod tests {
         let bin = featherhub_binary_path();
         assert!(!bin.starts_with('~'), "binary path must not start with ~: {bin}");
         assert!(Path::new(&bin).is_absolute(), "binary path must be absolute: {bin}");
-        assert!(bin.ends_with("/fhub"), "unexpected binary path: {bin}");
+        assert!(bin.ends_with("/tyhub"), "unexpected binary path: {bin}");
     }
 
     #[test]
@@ -1519,7 +1519,7 @@ mod tests {
         assert!(!status.supports_auto_install);
         assert_eq!(status.cli_command, None);
         assert!(status.snippet.contains("mcpServers"));
-        assert!(status.snippet.contains("[mcp_servers.featherhub]"));
+        assert!(status.snippet.contains("[mcp_servers.tachyon-hub]"));
         assert!(status.snippet.contains("--mcp"));
         assert!(!status.snippet.contains("\"command\": \"~"));
         assert!(!status.snippet.contains("command = \"~"));
@@ -1532,7 +1532,7 @@ mod tests {
         let status = inspect_client(McpClientKind::ClaudeCode);
         assert_eq!(
             status.cli_command.as_deref(),
-            Some("claude mcp add --scope user featherhub -- ~/.local/bin/fhub --mcp")
+            Some("claude mcp add --scope user tachyon-hub -- ~/.local/bin/tyhub --mcp")
         );
         if let Some(p) = &status.config_path {
             assert!(p.ends_with(".claude.json"));
@@ -1560,8 +1560,8 @@ mod tests {
         }
 
         let parsed: Value = serde_json::from_str(&fs::read_to_string(&cfg).unwrap()).unwrap();
-        assert_eq!(parsed["mcpServers"]["featherhub"]["command"], TEST_BIN);
-        assert_eq!(parsed["mcpServers"]["featherhub"]["args"], json!(["--mcp"]));
+        assert_eq!(parsed["mcpServers"]["tachyon-hub"]["command"], TEST_BIN);
+        assert_eq!(parsed["mcpServers"]["tachyon-hub"]["args"], json!(["--mcp"]));
     }
 
     #[test]
@@ -1602,16 +1602,16 @@ mod tests {
             after_install["mcpServers"]["github"]["command"],
             "/opt/homebrew/bin/gh-mcp"
         );
-        assert_eq!(after_install["mcpServers"]["featherhub"]["command"], TEST_BIN);
+        assert_eq!(after_install["mcpServers"]["tachyon-hub"]["command"], TEST_BIN);
 
-        // Remove only featherhub
+        // Remove only tachyon-hub
         remove_json_mcp(&cfg).unwrap();
         assert!(!inspect_json_mcp(&cfg).unwrap());
 
         let after_remove: Value =
             serde_json::from_str(&fs::read_to_string(&cfg).unwrap()).unwrap();
         assert_eq!(after_remove["numStartups"], 42);
-        assert!(after_remove["mcpServers"].get("featherhub").is_none());
+        assert!(after_remove["mcpServers"].get("tachyon-hub").is_none());
         assert_eq!(
             after_remove["mcpServers"]["github"]["command"],
             "/opt/homebrew/bin/gh-mcp"
@@ -1689,7 +1689,7 @@ mod tests {
         let content = fs::read_to_string(&cfg).unwrap();
         assert_eq!(
             content,
-            format!("[mcp_servers.featherhub]\ncommand = \"{TEST_BIN}\"\nargs = [\"--mcp\"]\n")
+            format!("[mcp_servers.tachyon-hub]\ncommand = \"{TEST_BIN}\"\nargs = [\"--mcp\"]\n")
         );
     }
 
@@ -1716,7 +1716,7 @@ mod tests {
 
         let updated = fs::read_to_string(&cfg).unwrap();
         let expected = format!(
-            "{original}\n[mcp_servers.featherhub]\ncommand = \"{TEST_BIN}\"\nargs = [\"--mcp\"]\n"
+            "{original}\n[mcp_servers.tachyon-hub]\ncommand = \"{TEST_BIN}\"\nargs = [\"--mcp\"]\n"
         );
         assert_eq!(updated, expected);
     }
@@ -1729,11 +1729,11 @@ mod tests {
             "# Header comment\n",
             "model = \"o3\"\n",
             "\n",
-            "[ mcp_servers . \"featherhub\" ] # user comment\n",
-            "command = \"/old/path/featherhub\"\n",
+            "[ mcp_servers . \"tachyon-hub\" ] # user comment\n",
+            "command = \"/old/path/tyhub\"\n",
             "args = [\"mcp\"]\n",
             "\n",
-            "[mcp_servers.featherhub.env]\n",
+            "[mcp_servers.tachyon-hub.env]\n",
             "RUST_LOG = \"debug\"\n",
             "\n",
             "# Filesystem server\n",
@@ -1751,11 +1751,11 @@ mod tests {
                 "# Header comment\n",
                 "model = \"o3\"\n",
                 "\n",
-                "[mcp_servers.featherhub]\n",
+                "[mcp_servers.tachyon-hub]\n",
                 "command = \"{bin}\"\n",
                 "args = [\"--mcp\"]\n",
                 "\n",
-                "[mcp_servers.featherhub.env]\n",
+                "[mcp_servers.tachyon-hub.env]\n",
                 "RUST_LOG = \"debug\"\n",
                 "\n",
                 "# Filesystem server\n",
@@ -1778,11 +1778,11 @@ mod tests {
             "[mcp_servers.alpha]\n",
             "command = \"alpha\"\n",
             "\n",
-            "[mcp_servers.\"featherhub\"]\n",
-            "command = \"/Users/tester/.local/bin/featherhub\"\n",
+            "[mcp_servers.\"tachyon-hub\"]\n",
+            "command = \"/Users/tester/.local/bin/tyhub\"\n",
             "args = [\"--mcp\"]\n",
             "\n",
-            "[mcp_servers.featherhub.env]\n",
+            "[mcp_servers.tachyon-hub.env]\n",
             "FOO = \"bar\"\n",
             "\n",
             "# Beta comment must survive\n",
@@ -1821,14 +1821,14 @@ mod tests {
         let dir = TestDir::new("toml_false_positives");
         let cfg = dir.join("config.toml");
         let original = concat!(
-            "# [mcp_servers.featherhub]\n",
+            "# [mcp_servers.tachyon-hub]\n",
             "# command = \"/fake\"\n",
             "instructions = \"\"\"\n",
-            "[mcp_servers.featherhub]\n",
+            "[mcp_servers.tachyon-hub]\n",
             "command = \"/inside/multiline\"\n",
             "\"\"\"\n",
             "literal_doc = '''\n",
-            "[mcp_servers.\"featherhub\"]\n",
+            "[mcp_servers.\"tachyon-hub\"]\n",
             "'''\n",
         );
         fs::write(&cfg, original).unwrap();
@@ -1860,7 +1860,7 @@ mod tests {
         let top = dir.join("top.toml");
         fs::write(
             &top,
-            "[mcp_servers.featherhub]\ncommand = \"/bin/fh\"\nargs = [\"--mcp\"]\n\n[other]\nk = 1\n",
+            "[mcp_servers.tachyon-hub]\ncommand = \"/bin/fh\"\nargs = [\"--mcp\"]\n\n[other]\nk = 1\n",
         )
         .unwrap();
         remove_toml_mcp(&top).unwrap();
@@ -1870,7 +1870,7 @@ mod tests {
         let bottom = dir.join("bottom.toml");
         fs::write(
             &bottom,
-            "[other]\nk = 1\n\n[mcp_servers.featherhub]\ncommand = \"/bin/fh\"\nargs = [\"--mcp\"]\n",
+            "[other]\nk = 1\n\n[mcp_servers.tachyon-hub]\ncommand = \"/bin/fh\"\nargs = [\"--mcp\"]\n",
         )
         .unwrap();
         remove_toml_mcp(&bottom).unwrap();
@@ -1880,7 +1880,7 @@ mod tests {
         let only = dir.join("only.toml");
         fs::write(
             &only,
-            "[mcp_servers.featherhub]\ncommand = \"/bin/fh\"\nargs = [\"--mcp\"]\n",
+            "[mcp_servers.tachyon-hub]\ncommand = \"/bin/fh\"\nargs = [\"--mcp\"]\n",
         )
         .unwrap();
         remove_toml_mcp(&only).unwrap();
@@ -1991,7 +1991,7 @@ mod tests {
     fn toml_handles_array_of_tables_crlf_and_idempotent_reinstall() {
         let dir = TestDir::new("toml_array_crlf");
         let cfg = dir.join("config.toml");
-        let original = "model = \"gpt-5\"\r\n\r\n[mcp_servers.'featherhub']\r\ncommand = \"/old/fh\"\r\nargs = [\"--mcp\"]\r\n\r\n[[profiles]]\r\nname = \"work\"\r\n";
+        let original = "model = \"gpt-5\"\r\n\r\n[mcp_servers.'tachyon-hub']\r\ncommand = \"/old/fh\"\r\nargs = [\"--mcp\"]\r\n\r\n[[profiles]]\r\nname = \"work\"\r\n";
         fs::write(&cfg, original).unwrap();
 
         assert!(inspect_toml_mcp(&cfg).unwrap());
@@ -2000,14 +2000,14 @@ mod tests {
         assert_eq!(
             after_first,
             format!(
-                "model = \"gpt-5\"\r\n\r\n[mcp_servers.featherhub]\r\ncommand = \"{TEST_BIN}\"\r\nargs = [\"--mcp\"]\r\n\r\n[[profiles]]\r\nname = \"work\"\r\n"
+                "model = \"gpt-5\"\r\n\r\n[mcp_servers.tachyon-hub]\r\ncommand = \"{TEST_BIN}\"\r\nargs = [\"--mcp\"]\r\n\r\n[[profiles]]\r\nname = \"work\"\r\n"
             )
         );
 
         // Idempotent second upsert must not duplicate the section
         upsert_toml_mcp(&cfg, TEST_BIN).unwrap();
         assert_eq!(fs::read_to_string(&cfg).unwrap(), after_first);
-        assert_eq!(after_first.matches("[mcp_servers.featherhub]").count(), 1);
+        assert_eq!(after_first.matches("[mcp_servers.tachyon-hub]").count(), 1);
 
         // Remove leaves [[profiles]] intact
         remove_toml_mcp(&cfg).unwrap();
@@ -2054,7 +2054,7 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         assert!(
-            !entries.iter().any(|name| name.contains(".featherhub.tmp.")),
+            !entries.iter().any(|name| name.contains(".tachyonhub.tmp.")),
             "leftover temp files found: {entries:?}"
         );
     }

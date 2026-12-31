@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::AnyObject;
-use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::{class, define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSBezierPath, NSButton, NSColor, NSCompositingOperation,
     NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventMask, NSEventModifierFlags,
@@ -15,10 +15,12 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSDate, NSObject, NSObjectProtocol, NSRunLoop, NSString, NSTimer};
+use tachyon_i18n::{CommonMsg, LanguagePref, SUITE_LANGUAGE_CHANGED_NOTIF};
 
 use crate::accessibility::{self, HiddenAppItem, ManageableAppItem};
 use crate::config::BarConfig;
 use crate::floating_panel::{DraggableTileView, FloatingBarPanel, SetupStatus};
+use crate::i18n::BarMsg;
 use crate::native_hider::{
     self, all_tracked_storage_keys, diag_log, find_new_apps_to_auto_hide, AppIdentity, NativeHider,
 };
@@ -54,8 +56,8 @@ extern "C" fn notify_plist_change_on_main(ctx: *mut c_void) {
     let Some(obj) = weak.0.load() else {
         return;
     };
-    let ctrl: &FeatherBarController =
-        unsafe { &*(Retained::as_ptr(&obj) as *const FeatherBarController) };
+    let ctrl: &TachyonBarController =
+        unsafe { &*(Retained::as_ptr(&obj) as *const TachyonBarController) };
     ctrl.on_external_plist_change();
 }
 
@@ -73,8 +75,8 @@ extern "C" fn apply_bg_ax_scan_on_main(ctx: *mut c_void) {
     let Some(obj) = delivery.controller.0.load() else {
         return;
     };
-    let ctrl: &FeatherBarController =
-        unsafe { &*(Retained::as_ptr(&obj) as *const FeatherBarController) };
+    let ctrl: &TachyonBarController =
+        unsafe { &*(Retained::as_ptr(&obj) as *const TachyonBarController) };
     ctrl.apply_background_ax_candidates(delivery.generation, delivery.candidates);
 }
 
@@ -120,11 +122,11 @@ define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[ivars = ControllerIvars]
-    pub struct FeatherBarController;
+    pub struct TachyonBarController;
 
-    unsafe impl NSObjectProtocol for FeatherBarController {}
+    unsafe impl NSObjectProtocol for TachyonBarController {}
 
-    impl FeatherBarController {
+    impl TachyonBarController {
         #[unsafe(method(onToggleButtonClicked:))]
         fn on_toggle_button_clicked(&self, _sender: Option<&NSObject>) {
             let mtm = MainThreadMarker::from(self);
@@ -569,6 +571,30 @@ define_class!(
             }
         }
 
+        #[unsafe(method(onLanguageSelected:))]
+        fn on_language_selected(&self, sender: Option<&NSMenuItem>) {
+            let mtm = MainThreadMarker::from(self);
+            let Some(item) = sender else { return };
+            let pref = match item.tag() {
+                1 => LanguagePref::En,
+                2 => LanguagePref::Ja,
+                _ => LanguagePref::System,
+            };
+            if let Err(err) = tachyon_i18n::set_and_save_pref(pref) {
+                diag_log(&format!("Failed to persist language preference: {err}"));
+                tachyon_i18n::set_current_pref(pref);
+                tachyon_i18n::broadcast_language_changed(pref);
+            }
+            self.refresh_localized_ui(mtm);
+        }
+
+        #[unsafe(method(onSuiteLanguageChanged:))]
+        fn on_suite_language_changed(&self, _note: Option<&AnyObject>) {
+            let mtm = MainThreadMarker::from(self);
+            let _ = tachyon_i18n::init_from_disk();
+            self.refresh_localized_ui(mtm);
+        }
+
         #[unsafe(method(onQuit:))]
         fn on_quit(&self, _sender: Option<&NSObject>) {
             let mtm = MainThreadMarker::from(self);
@@ -579,13 +605,13 @@ define_class!(
     }
 );
 
-impl FeatherBarController {
+impl TachyonBarController {
     pub fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let config = BarConfig::load();
         let status_bar = NSStatusBar::systemStatusBar();
 
         let toggle_item = status_bar.statusItemWithLength(NSSquareStatusItemLength);
-        toggle_item.setAutosaveName(Some(&NSString::from_str("FeatherBarIcon")));
+        toggle_item.setAutosaveName(Some(&NSString::from_str("TachyonBarIcon")));
 
         let floating_panel = FloatingBarPanel::new(mtm);
         let drag_ghost = DragGhostWindow::new(mtm);
@@ -636,10 +662,22 @@ impl FeatherBarController {
             ];
         }
 
+        // Subscribe to suite-wide language changes from sibling Tachyon apps
+        let dnc: Retained<AnyObject> =
+            unsafe { msg_send![class!(NSDistributedNotificationCenter), defaultCenter] };
+        let lang_notif_name = NSString::from_str(SUITE_LANGUAGE_CHANGED_NOTIF);
+        unsafe {
+            let _: () = msg_send![
+                &*dnc,
+                addObserver: &*controller,
+                selector: sel!(onSuiteLanguageChanged:),
+                name: &*lang_notif_name,
+                object: std::ptr::null::<AnyObject>()
+            ];
+        }
+
         if let Some(button) = controller.ivars().toggle_item.button(mtm) {
-            button.setToolTip(Some(&NSString::from_str(
-                "FeatherBar: Click to toggle floating bar (Right-click for bulk actions)",
-            )));
+            button.setToolTip(Some(&NSString::from_str(BarMsg::StatusTooltip.t())));
             unsafe {
                 button.setTarget(Some(&controller));
                 button.setAction(Some(sel!(onToggleButtonClicked:)));
@@ -660,7 +698,7 @@ impl FeatherBarController {
                 .map(|r| format!("{:?}={}", r.key, r.is_allowed))
                 .collect();
             diag_log(&format!(
-                "FeatherBarController initialized; tracked({}): {}",
+                "TachyonBarController initialized; tracked({}): {}",
                 recs.len(),
                 summary.join(", ")
             ));
@@ -671,9 +709,22 @@ impl FeatherBarController {
                 controller.reconcile_auto_hide_new_apps(mtm);
             }
         } else {
-            diag_log("FeatherBarController initialized (plist not yet readable)");
+            diag_log("TachyonBarController initialized (plist not yet readable)");
         }
         controller
+    }
+
+    fn refresh_localized_ui(&self, mtm: MainThreadMarker) {
+        if let Some(button) = self.ivars().toggle_item.button(mtm) {
+            button.setToolTip(Some(&NSString::from_str(BarMsg::StatusTooltip.t())));
+        }
+        if self.ivars().is_open.get() {
+            if self.ivars().bulk_picker_open.get() {
+                self.render_bulk_picker(mtm);
+            } else {
+                self.open_floating_panel(mtm);
+            }
+        }
     }
 
     fn seed_known_apps_if_empty(&self) {
@@ -852,7 +903,7 @@ impl FeatherBarController {
     fn update_toggle_icon(&self, mtm: MainThreadMarker) {
         let open = self.ivars().is_open.get();
         if let Some(button) = self.ivars().toggle_item.button(mtm) {
-            let img = make_feather_menubar_icon(open);
+            let img = make_tachyon_menubar_icon(open);
             button.setImage(Some(&img));
             button.setTitle(&NSString::from_str(""));
         }
@@ -1370,7 +1421,7 @@ impl FeatherBarController {
         let select_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Select Apps to Hide…"),
+                &NSString::from_str(BarMsg::MenuSelectApps.t()),
                 Some(sel!(onOpenBulkPickerClicked:)),
                 &NSString::from_str(""),
             )
@@ -1381,7 +1432,7 @@ impl FeatherBarController {
         let hide_all_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Hide All Menu Bar Apps"),
+                &NSString::from_str(BarMsg::MenuHideAll.t()),
                 Some(sel!(onBulkHideAllClicked:)),
                 &NSString::from_str(""),
             )
@@ -1392,7 +1443,7 @@ impl FeatherBarController {
         let show_all_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Show All Hidden Apps"),
+                &NSString::from_str(BarMsg::MenuShowAll.t()),
                 Some(sel!(onBulkShowAllClicked:)),
                 &NSString::from_str(""),
             )
@@ -1405,7 +1456,7 @@ impl FeatherBarController {
         let auto_hide_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Auto-Hide New Menu Bar Apps"),
+                &NSString::from_str(BarMsg::MenuAutoHideNew.t()),
                 Some(sel!(onToggleAutoHideNewApps:)),
                 &NSString::from_str(""),
             )
@@ -1421,17 +1472,17 @@ impl FeatherBarController {
         let auto_parent = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Auto-Close Bar"),
+                &NSString::from_str(BarMsg::MenuAutoClose.t()),
                 None,
                 &NSString::from_str(""),
             )
         };
         let auto_menu = NSMenu::new(mtm);
         for (label, secs) in [
-            ("Off", None),
-            ("After 5 seconds", Some(5)),
-            ("After 10 seconds", Some(10)),
-            ("After 30 seconds", Some(30)),
+            (BarMsg::AutoCloseOff.t(), None),
+            (BarMsg::AutoClose5s.t(), Some(5)),
+            (BarMsg::AutoClose10s.t(), Some(10)),
+            (BarMsg::AutoClose30s.t(), Some(30)),
         ] {
             let mi = unsafe {
                 NSMenuItem::initWithTitle_action_keyEquivalent(
@@ -1453,12 +1504,47 @@ impl FeatherBarController {
         auto_parent.setSubmenu(Some(&auto_menu));
         menu.addItem(&auto_parent);
 
+        let lang_parent = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc(),
+                &NSString::from_str(CommonMsg::Language.t()),
+                None,
+                &NSString::from_str(""),
+            )
+        };
+        let lang_menu = NSMenu::new(mtm);
+        let current_pref = tachyon_i18n::current_pref();
+        for (pref, tag, label) in [
+            (LanguagePref::System, 0isize, CommonMsg::LanguageSystem.t()),
+            (LanguagePref::En, 1isize, CommonMsg::LanguageEn.t()),
+            (LanguagePref::Ja, 2isize, CommonMsg::LanguageJa.t()),
+        ] {
+            let mi = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    mtm.alloc(),
+                    &NSString::from_str(label),
+                    Some(sel!(onLanguageSelected:)),
+                    &NSString::from_str(""),
+                )
+            };
+            unsafe { mi.setTarget(Some(self)) };
+            mi.setTag(tag);
+            mi.setState(if current_pref == pref {
+                NSControlStateValueOn
+            } else {
+                NSControlStateValueOff
+            });
+            lang_menu.addItem(&mi);
+        }
+        lang_parent.setSubmenu(Some(&lang_menu));
+        menu.addItem(&lang_parent);
+
         menu.addItem(&NSMenuItem::separatorItem(mtm));
 
         let perm_hdr = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Permissions"),
+                &NSString::from_str(CommonMsg::Permissions.t()),
                 None,
                 &NSString::from_str(""),
             )
@@ -1471,9 +1557,9 @@ impl FeatherBarController {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
                 &NSString::from_str(if plist_ok {
-                    "✓ Menu Bar App List (controlcenter.plist) — Granted"
+                    BarMsg::PermPlistGranted.t()
                 } else {
-                    "⚠ 1. Menu Bar App List — Select plist…"
+                    BarMsg::PermPlistNeeded.t()
                 }),
                 Some(sel!(onGrantPlistAccessClicked:)),
                 &NSString::from_str(""),
@@ -1487,9 +1573,9 @@ impl FeatherBarController {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
                 &NSString::from_str(if ax_ok {
-                    "✓ Accessibility (Drag / Hidden Click) — Granted"
+                    BarMsg::PermAxGranted.t()
                 } else {
-                    "⚠ 2. Accessibility — Open Settings…"
+                    BarMsg::PermAxNeeded.t()
                 }),
                 Some(sel!(onGrantAccessibilityClicked:)),
                 &NSString::from_str(""),
@@ -1501,7 +1587,7 @@ impl FeatherBarController {
         let tip_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("⌘/⌥+drag down to hide • Drag up to show"),
+                &NSString::from_str(BarMsg::DragHint.t()),
                 None,
                 &NSString::from_str(""),
             )
@@ -1514,7 +1600,7 @@ impl FeatherBarController {
         let quit_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Quit FeatherBar"),
+                &NSString::from_str(BarMsg::QuitApp.t()),
                 Some(sel!(onQuit:)),
                 &NSString::from_str("q"),
             )
@@ -1530,10 +1616,10 @@ impl FeatherBarController {
     }
 }
 
-/// Custom Retina-crisp macOS template vector icon for FeatherBar:
-/// - Closed (`filled = false`): airy geometric feather quill outline
+/// Custom Retina-crisp macOS template vector icon for TachyonBar:
+/// - Closed (`filled = false`): airy geometric quill outline
 /// - Open   (`filled = true`):  solid silhouette with negative-space center rachis
-fn make_feather_menubar_icon(filled: bool) -> Retained<NSImage> {
+fn make_tachyon_menubar_icon(filled: bool) -> Retained<NSImage> {
     let size = CGSize::new(18.0, 18.0);
     let handler = RcBlock::new(move |_dst: CGRect| -> objc2::runtime::Bool {
         let body = NSBezierPath::bezierPath();

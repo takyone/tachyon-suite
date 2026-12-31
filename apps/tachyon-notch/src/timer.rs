@@ -1,13 +1,20 @@
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
-use objc2::{define_class, msg_send, MainThreadMarker, MainThreadOnly};
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
+use tachyon_i18n::ResolvedLang;
+use tachyon_policy::CompactPriority;
+use tachyon_ui::tokens;
 
+use crate::i18n::{
+    NotchMsg, format_break_finished_event, format_pomodoro_complete_event,
+    format_timer_finished_event,
+};
 use crate::power::CaffeinateManager;
 
 #[link(name = "UserNotifications", kind = "framework")]
@@ -64,11 +71,11 @@ pub enum PomodoroPhase {
 }
 
 impl PomodoroPhase {
-    pub fn label(&self) -> &'static str {
+    pub fn label_for(&self, lang: ResolvedLang) -> &'static str {
         match self {
-            Self::Focus => "Focus",
-            Self::ShortBreak => "Short Break",
-            Self::LongBreak => "Long Break",
+            Self::Focus => NotchMsg::PhaseFocus.text(lang),
+            Self::ShortBreak => NotchMsg::PhaseShortBreak.text(lang),
+            Self::LongBreak => NotchMsg::PhaseLongBreak.text(lang),
         }
     }
 
@@ -81,8 +88,8 @@ impl PomodoroPhase {
 
     pub fn accent_rgb(&self) -> (f64, f64, f64) {
         match self {
-            Self::Focus => (1.0, 0.44, 0.36),
-            Self::ShortBreak | Self::LongBreak => (0.34, 0.88, 0.62),
+            Self::Focus => tokens::RGB_ACCENT_CORAL,
+            Self::ShortBreak | Self::LongBreak => tokens::RGB_ACCENT_GREEN,
         }
     }
 }
@@ -277,8 +284,14 @@ impl FocusTimerEngine {
         }
     }
 
-    /// Advances running timers by 1 second and returns any completion notifications.
+    /// Advances running timers by 1 second and returns any completion notifications
+    /// localized for the active Tachyon Suite language.
     pub fn tick_1s(&mut self) -> Vec<TimerCompletionEvent> {
+        self.tick_1s_for_lang(tachyon_i18n::current_lang())
+    }
+
+    /// Advances running timers by 1 second and formats completion notifications for `lang`.
+    pub fn tick_1s_for_lang(&mut self, lang: ResolvedLang) -> Vec<TimerCompletionEvent> {
         let mut events = Vec::new();
 
         if self.timer_state == TimerRunState::Running {
@@ -286,11 +299,7 @@ impl FocusTimerEngine {
                 let mins = self.timer_total_secs / 60;
                 self.timer_remaining_secs = self.timer_total_secs;
                 self.timer_state = TimerRunState::Idle;
-                events.push(TimerCompletionEvent {
-                    title: "Timer Finished".to_string(),
-                    subtitle: format!("{mins}m Countdown"),
-                    body: "設定したタイマーが完了しました。".to_string(),
-                });
+                events.push(format_timer_finished_event(mins, lang));
             } else {
                 self.timer_remaining_secs -= 1;
             }
@@ -313,29 +322,25 @@ impl FocusTimerEngine {
                         self.pomo_total_secs = next_secs;
                         self.pomo_remaining_secs = next_secs;
                         self.pomo_state = TimerRunState::Idle;
-                        events.push(TimerCompletionEvent {
-                            title: format!("Pomodoro #{} Complete", self.pomo_completed_focus),
-                            subtitle: next_phase.label().to_string(),
-                            body: format!(
-                                "集中セッション完了！ {break_mins}分の休憩をスタートできます。"
-                            ),
-                        });
+                        events.push(format_pomodoro_complete_event(
+                            self.pomo_completed_focus,
+                            next_phase,
+                            break_mins,
+                            lang,
+                        ));
                     }
                     PomodoroPhase::ShortBreak | PomodoroPhase::LongBreak => {
-                        let finished_label = self.pomo_phase.label();
+                        let finished_phase = self.pomo_phase;
                         self.pomo_phase = PomodoroPhase::Focus;
                         let next_secs = self.pomo_preset.focus_secs();
                         self.pomo_total_secs = next_secs;
                         self.pomo_remaining_secs = next_secs;
                         self.pomo_state = TimerRunState::Idle;
-                        events.push(TimerCompletionEvent {
-                            title: format!("{finished_label} Finished"),
-                            subtitle: "Next Focus Ready".to_string(),
-                            body: format!(
-                                "休憩終了。次の Focus ({}分) を始めましょう。",
-                                next_secs / 60
-                            ),
-                        });
+                        events.push(format_break_finished_event(
+                            finished_phase,
+                            next_secs / 60,
+                            lang,
+                        ));
                     }
                 }
             } else {
@@ -377,38 +382,34 @@ pub fn resolve_compact_status(
 ) -> Option<CompactStatus> {
     let awake_on = caffeinate.is_effectively_active();
 
-    if timer.pomo_is_active_for_compact() {
-        return Some(CompactStatus {
+    match tachyon_policy::resolve_compact_priority(
+        timer.pomo_is_active_for_compact(),
+        timer.timer_is_active_for_compact(),
+        awake_on,
+    ) {
+        CompactPriority::Pomodoro => Some(CompactStatus {
             icon_symbol: timer.pomo_phase.icon_symbol(),
             accent_rgb: timer.pomo_phase.accent_rgb(),
             time_text: Some(format_countdown(timer.pomo_remaining_secs)),
             paused: timer.pomo_state == TimerRunState::Paused,
             secondary_caffeinate: awake_on,
-        });
-    }
-
-    if timer.timer_is_active_for_compact() {
-        return Some(CompactStatus {
+        }),
+        CompactPriority::Timer => Some(CompactStatus {
             icon_symbol: "timer",
-            accent_rgb: (0.36, 0.88, 0.96),
+            accent_rgb: tokens::RGB_ACCENT_CYAN,
             time_text: Some(format_countdown(timer.timer_remaining_secs)),
             paused: timer.timer_state == TimerRunState::Paused,
             secondary_caffeinate: awake_on,
-        });
-    }
-
-    if awake_on {
-        let time_text = caffeinate.remaining_secs().map(format_countdown);
-        return Some(CompactStatus {
+        }),
+        CompactPriority::Awake => Some(CompactStatus {
             icon_symbol: "cup.and.saucer.fill",
-            accent_rgb: (1.0, 0.76, 0.28),
-            time_text,
+            accent_rgb: tokens::RGB_ACCENT_AMBER,
+            time_text: caffeinate.remaining_secs().map(format_countdown),
             paused: false,
             secondary_caffeinate: false,
-        });
+        }),
+        CompactPriority::None => None,
     }
-
-    None
 }
 
 // === Native macOS UserNotifications + Foreground Banner Delegate ===
@@ -421,12 +422,12 @@ static NOTIF_DELEGATE_HOLDER: OnceLock<usize> = OnceLock::new();
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    struct FeatherNotchNotificationDelegate;
+    struct TachyonNotchNotificationDelegate;
 
-    unsafe impl NSObjectProtocol for FeatherNotchNotificationDelegate {}
+    unsafe impl NSObjectProtocol for TachyonNotchNotificationDelegate {}
 
-    impl FeatherNotchNotificationDelegate {
-        // UNUserNotificationCenterDelegate: show banner + sound even while FeatherNotch is visible!
+    impl TachyonNotchNotificationDelegate {
+        // UNUserNotificationCenterDelegate: show banner + sound even while TachyonNotch is visible!
         #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
         fn will_present_notification(
             &self,
@@ -476,8 +477,8 @@ pub fn ensure_notification_delegate(mtm: MainThreadMarker) {
     let Some(center) = current_notification_center() else {
         return;
     };
-    let delegate: Retained<FeatherNotchNotificationDelegate> =
-        unsafe { msg_send![mtm.alloc::<FeatherNotchNotificationDelegate>(), init] };
+    let delegate: Retained<TachyonNotchNotificationDelegate> =
+        unsafe { msg_send![mtm.alloc::<TachyonNotchNotificationDelegate>(), init] };
     unsafe {
         let _: () = msg_send![&*center, setDelegate: &*delegate];
     }
@@ -552,7 +553,7 @@ pub fn send_timer_notification(mtm: MainThreadMarker, event: &TimerCompletionEve
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(0);
-        let req_id = NSString::from_str(&format!("feather-notch-timer-{ts}"));
+        let req_id = NSString::from_str(&format!("tachyon-notch-timer-{ts}"));
         let nil_trigger: *mut AnyObject = std::ptr::null_mut();
         let req: Option<Retained<AnyObject>> = msg_send![
             req_cls,
@@ -637,16 +638,26 @@ mod tests {
         engine.set_timer_minutes(1);
         engine.timer_remaining_secs = 2;
         engine.toggle_timer_start_pause();
-        assert!(engine.tick_1s().is_empty());
-        let evs = engine.tick_1s();
+        assert!(engine.tick_1s_for_lang(ResolvedLang::En).is_empty());
+        let evs = engine.tick_1s_for_lang(ResolvedLang::En);
         assert_eq!(evs.len(), 1);
         assert_eq!(evs[0].title, "Timer Finished");
+        assert_eq!(evs[0].body, "Your countdown timer has finished.");
         assert_eq!(engine.timer_state, TimerRunState::Idle);
+
+        // Japanese timer notification is unified Japanese
+        engine.set_timer_minutes(5);
+        engine.timer_remaining_secs = 1;
+        engine.toggle_timer_start_pause();
+        let ja_evs = engine.tick_1s_for_lang(ResolvedLang::Ja);
+        assert_eq!(ja_evs.len(), 1);
+        assert_eq!(ja_evs[0].title, "タイマー終了");
+        assert_eq!(ja_evs[0].body, "設定したタイマーが完了しました。");
 
         // Pomodoro Focus -> ShortBreak -> Focus -> ... -> 4th Focus -> LongBreak
         engine.pomo_remaining_secs = 1;
         engine.toggle_pomodoro_start_pause();
-        let evs = engine.tick_1s();
+        let evs = engine.tick_1s_for_lang(ResolvedLang::En);
         assert_eq!(evs.len(), 1);
         assert!(evs[0].title.contains("Pomodoro #1"));
         assert_eq!(engine.pomo_phase, PomodoroPhase::ShortBreak);
@@ -656,8 +667,9 @@ mod tests {
         engine.pomo_phase = PomodoroPhase::Focus;
         engine.pomo_remaining_secs = 1;
         engine.toggle_pomodoro_start_pause();
-        let evs = engine.tick_1s();
+        let evs = engine.tick_1s_for_lang(ResolvedLang::Ja);
         assert_eq!(evs.len(), 1);
+        assert!(evs[0].title.contains("ポモドーロ #4"));
         assert_eq!(engine.pomo_phase, PomodoroPhase::LongBreak);
         assert_eq!(engine.pomo_remaining_secs, 15 * 60);
     }

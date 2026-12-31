@@ -8,6 +8,9 @@ use objc2::runtime::{AnyClass, AnyObject, Bool};
 use objc2::{msg_send, sel, ClassType};
 use objc2_core_foundation::{CFDictionary, CFRetained, CFString};
 use objc2_foundation::{NSArray, NSMutableArray, NSMutableDictionary, NSNumber, NSString};
+use tachyon_policy::clamp_volume_scalar;
+
+use crate::i18n::MixerMsg;
 
 pub type OSStatus = i32;
 pub type AudioObjectID = u32;
@@ -260,7 +263,7 @@ pub fn device_uid(device_id: AudioDeviceID) -> Result<String, OSStatus> {
 
 pub fn device_name(device_id: AudioDeviceID) -> String {
     get_cfstring_property(device_id, kAudioObjectPropertyName)
-        .unwrap_or_else(|_| "Default Output".to_string())
+        .unwrap_or_else(|_| MixerMsg::DefaultOutput.t().to_string())
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -302,7 +305,7 @@ fn read_f32_prop(device_id: AudioDeviceID, selector: u32, element: u32) -> Optio
         )
     };
     if status == 0 && val.is_finite() {
-        Some(val.clamp(0.0, 1.0))
+        Some(clamp_volume_scalar(val as f64, 1.0) as f32)
     } else {
         None
     }
@@ -322,7 +325,7 @@ fn write_f32_prop(device_id: AudioDeviceID, selector: u32, element: u32, value: 
     if st_check != 0 || settable == 0 {
         return false;
     }
-    let clamped = value.clamp(0.0, 1.0);
+    let clamped = clamp_volume_scalar(value as f64, 1.0) as f32;
     let size = std::mem::size_of::<f32>() as u32;
     let status = unsafe {
         AudioObjectSetPropertyData(
@@ -727,9 +730,9 @@ pub fn create_tap_aggregate_device(
 /// Only allocates nothing if caller uses a fixed stack buffer; here we use a small stack array (max 16 buffers).
 pub const MAX_AUDIO_BUFFERS: usize = 16;
 
-pub unsafe fn extract_input_buffers<'a, 'b>(
+pub unsafe fn extract_input_buffers(
     list: *const AudioBufferList,
-    storage: &'b mut [(usize, &'a [f32]); MAX_AUDIO_BUFFERS],
+    storage: &mut [(usize, &[f32]); MAX_AUDIO_BUFFERS],
 ) -> usize {
     if list.is_null() {
         return 0;
@@ -750,9 +753,9 @@ pub unsafe fn extract_input_buffers<'a, 'b>(
     written
 }
 
-pub unsafe fn extract_output_buffers<'a, 'b>(
+pub unsafe fn extract_output_buffers(
     list: *mut AudioBufferList,
-    storage: &'b mut [(usize, &'a mut [f32]); MAX_AUDIO_BUFFERS],
+    storage: &mut [(usize, &mut [f32]); MAX_AUDIO_BUFFERS],
 ) -> usize {
     if list.is_null() {
         return 0;

@@ -1280,7 +1280,7 @@ impl McpGatewayPool {
     }
 
     /// Kill & wait all persistent standby sessions and cancel any running async polyfill tasks
-    /// cleanly (called on FeatherHub quit).
+    /// cleanly (called on TachyonHub quit).
     pub fn shutdown_all(&self) {
         let _ = self.task_store.cancel_all();
         let all_entries: Vec<Arc<Mutex<JobSessionEntry>>> = {
@@ -1841,7 +1841,7 @@ fn spawn_and_init_stdio_session(
                 "protocolVersion": probed_ver.as_str(),
                 "capabilities": {},
                 "clientInfo": {
-                    "name": "feather-hub-gateway",
+                    "name": "tachyon-hub-gateway",
                     "version": env!("CARGO_PKG_VERSION")
                 }
             }
@@ -2086,7 +2086,7 @@ fn init_http_session(
                 "protocolVersion": probed_ver.as_str(),
                 "capabilities": {},
                 "clientInfo": {
-                    "name": "feather-hub-gateway",
+                    "name": "tachyon-hub-gateway",
                     "version": env!("CARGO_PKG_VERSION")
                 }
             }
@@ -4145,7 +4145,7 @@ done
             .contains("CUSTOM_NONPATTERN_SECRET_XYZ987"));
         assert!(scrubbed_even_when_flag_off
             .text_preview
-            .contains("[REDACTED_SECRET]"));
+            .contains("[REDACTED]"));
 
         // 6. sync_standby_servers tears down warm stdio child when standby is toggled OFF
         let mut standby_off = job_secret.clone();
@@ -4306,7 +4306,7 @@ done
             RealisticServerSpec {
                 id: "db-studio",
                 title: "Database Studio",
-                description: "SQLite and Postgres local database inspection, schema explorer, and read-only SQL analytics (データベース分析)",
+                description: "SQLite and Postgres local database inspection, schema explorer, and read-only SQL queries (データベース分析)",
                 transport: McpTransport::Stdio,
                 tools: vec![
                     make_tool(
@@ -5390,7 +5390,7 @@ for raw in sys.stdin:
         vec![
             json!({
                 "name": "gateway_search_tools",
-                "description": "Search tools across Standby & Lazy downstream MCP servers managed by FeatherHub without bloating tools/list. Call this first to discover downstream tools and their input schemas.",
+                "description": "Search tools across Standby & Lazy downstream MCP servers managed by TachyonHub without bloating tools/list. Call this first to discover downstream tools and their input schemas.",
                 "annotations": {
                     "readOnlyHint": true,
                     "destructiveHint": false,
@@ -5420,7 +5420,7 @@ for raw in sys.stdin:
             }),
             json!({
                 "name": "gateway_call_tool",
-                "description": "Invoke a tool on a downstream MCP server managed by FeatherHub Gateway (credentials stay isolated inside FeatherHub Keychain).",
+                "description": "Invoke a tool on a downstream MCP server managed by TachyonHub Gateway (credentials stay isolated inside TachyonHub Keychain).",
                 "annotations": {
                     "readOnlyHint": false,
                     "destructiveHint": false,
@@ -5459,7 +5459,7 @@ for raw in sys.stdin:
         let bench_home = bench_root.join("home");
         let scripts_dir = bench_root.join("scripts");
         let sock_path = bench_root.join("ipc.sock");
-        fs::create_dir_all(bench_home.join(".config").join("feather-hub")).unwrap();
+        fs::create_dir_all(bench_home.join(".config").join("tachyon-hub")).unwrap();
         fs::create_dir_all(&scripts_dir).unwrap();
 
         let orig_home = std::env::var("HOME").ok();
@@ -5471,7 +5471,7 @@ for raw in sys.stdin:
             temp_dirs: vec![bench_root.clone()],
         };
 
-        // Isolate HOME for this ignored benchmark so real ~/.config/feather-hub is NEVER touched.
+        // Isolate HOME for this ignored benchmark so real ~/.config/tachyon-hub is NEVER touched.
         unsafe {
             std::env::set_var("HOME", &bench_home);
         }
@@ -5789,7 +5789,7 @@ srv.serve_forever()
             jobs.push(job);
         }
 
-        // Persist bench jobs inside isolated $TMP_HOME/.config/feather-hub/jobs.json for IPC server
+        // Persist bench jobs inside isolated $TMP_HOME/.config/tachyon-hub/jobs.json for IPC server
         crate::jobs::save_declarative_jobs(&jobs).expect("save isolated bench jobs.json");
 
         // Warm process-wide shared_gateway() (used by IPC server) and a dedicated pool
@@ -6225,7 +6225,7 @@ srv.serve_forever()
         let sigkill_recovery_pass = !rec_res.is_error && docs_new_pid != docs_old_pid;
         assert!(sigkill_recovery_pass, "SIGKILL crash recovery failed");
 
-        // 3.5 Secret echo redaction (Direct exposes raw secret vs Gateway scrubs to [REDACTED_SECRET])
+        // 3.5 Secret echo redaction (Direct exposes raw secret vs Gateway scrubs to [REDACTED])
         {
             let arc = pool.get_existing_entry("git-ops").unwrap();
             let mut entry = arc.lock().unwrap();
@@ -6257,7 +6257,7 @@ srv.serve_forever()
         let secret_redaction_pass = direct_secret_text.contains(bench_secret)
             && !gw_secret_res.text_preview.contains(bench_secret)
             && !gw_secret_res.raw_json.contains(bench_secret)
-            && gw_secret_res.text_preview.contains("[REDACTED_SECRET]");
+            && gw_secret_res.text_preview.contains("[REDACTED]");
         assert!(secret_redaction_pass, "Secret echo redaction parity failed");
 
         drop(direct_stdio_sess);
@@ -6315,7 +6315,7 @@ srv.serve_forever()
 
         println!();
         println!("================================================================================");
-        println!(" FeatherHub MCP Gateway vs. Direct Individual MCP — Quantitative Benchmark");
+        println!(" TachyonHub MCP Gateway vs. Direct Individual MCP — Quantitative Benchmark");
         println!(" Setup: 5 real Python3 MCP servers (3 Stdio + 2 Streamable HTTP), 40 tools");
         println!("================================================================================");
         println!();
@@ -6326,11 +6326,11 @@ srv.serve_forever()
             "| A. Direct Individual (5 servers, 40 tools) | 40 | {direct_bytes} | {direct_tok4} | {direct_lex} | baseline |"
         );
         println!(
-            "| B. Gateway `Direct` mode (1 `fhub`, 40 + 2 meta) | 42 | {gw_direct_bytes} | {gw_direct_tok4} | {gw_direct_lex} | {:+.1}% bytes |",
+            "| B. Gateway `Direct` mode (1 `tyhub`, 40 + 2 meta) | 42 | {gw_direct_bytes} | {gw_direct_tok4} | {gw_direct_lex} | {:+.1}% bytes |",
             ((gw_direct_bytes as f64 / direct_bytes as f64) - 1.0) * 100.0
         );
         println!(
-            "| C. Gateway `Lazy` mode (1 `fhub`, 2 meta-tools) | 2 | {gw_lazy_bytes} | {gw_lazy_tok4} | {gw_lazy_lex} | **-{lazy_reduction_bytes_pct:.1}% bytes / -{lazy_reduction_lex_pct:.1}% lex** |"
+            "| C. Gateway `Lazy` mode (1 `tyhub`, 2 meta-tools) | 2 | {gw_lazy_bytes} | {gw_lazy_tok4} | {gw_lazy_lex} | **-{lazy_reduction_bytes_pct:.1}% bytes / -{lazy_reduction_lex_pct:.1}% lex** |"
         );
         println!(
             "| Projection: 10 servers / 100 tools — Direct Individual | 100 | {proj100_direct_bytes} | {proj100_direct_tok4} | {proj100_direct_lex} | baseline |"
@@ -6423,7 +6423,7 @@ srv.serve_forever()
             if sigkill_recovery_pass { "PASS" } else { "FAIL" }
         );
         println!(
-            "| Secret echo redaction | {} | Direct exposed raw secret; Gateway scrubbed to `[REDACTED_SECRET]` |",
+            "| Secret echo redaction | {} | Direct exposed raw secret; Gateway scrubbed to `[REDACTED]` |",
             if secret_redaction_pass { "PASS" } else { "FAIL" }
         );
         println!();
@@ -6746,7 +6746,6 @@ for raw in sys.stdin:
         assert!(!sc_str.contains("ghp_1234567890abcdef1234"));
         assert!(!sc_str.contains("EXACT_LEGACY_KEYCHAIN_SECRET_77"));
         assert!(sc_str.contains("[REDACTED]"));
-        assert!(sc_str.contains("[REDACTED_SECRET]"));
         assert!(!sync_25.text_preview.contains("EXACT_LEGACY_KEYCHAIN_SECRET_77"));
         assert!(!sync_25.raw_json.contains("EXACT_LEGACY_KEYCHAIN_SECRET_77"));
 

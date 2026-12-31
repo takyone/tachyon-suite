@@ -222,6 +222,10 @@ dependencies = [
  "objc2-quartz-core",
  "serde",
  "serde_json",
+ "tachyon-core",
+ "tachyon-i18n",
+ "tachyon-policy",
+ "tachyon-ui",
 ]
 
 [[package]]
@@ -252,6 +256,10 @@ dependencies = [
  "objc2-quartz-core",
  "serde",
  "serde_json",
+ "tachyon-core",
+ "tachyon-i18n",
+ "tachyon-policy",
+ "tachyon-ui",
 ]
 
 [[package]]
@@ -277,6 +285,10 @@ dependencies = [
  "objc2-quartz-core",
  "serde",
  "serde_json",
+ "tachyon-core",
+ "tachyon-i18n",
+ "tachyon-policy",
+ "tachyon-ui",
 ]
 
 [[package]]
@@ -292,6 +304,10 @@ dependencies = [
  "objc2-quartz-core",
  "serde",
  "serde_json",
+ "tachyon-core",
+ "tachyon-i18n",
+ "tachyon-policy",
+ "tachyon-ui",
 ]
 
 [[package]]

@@ -51,7 +51,7 @@ CreatePreWriteBackup ==
     /\ UNCHANGED <<userGrantedPlist, plistModified, hiddenApps, networkTargets>>
 
 (* Attempt to hide an app: requires NSOpenPanel grant, ensures backup exists,
- * and strictly refuses to hide FeatherBar ("self") or "essential" system items. *)
+ * and strictly refuses to hide TachyonBar ("self") or "essential" system items. *)
 HideApp(app) ==
     /\ app \in AllApps
     /\ IF ~userGrantedPlist \/ (app \in ProtectedApps)

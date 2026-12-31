@@ -1,6 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::ptr;
 use std::sync::{Mutex, OnceLock};
@@ -8,13 +8,19 @@ use std::time::Instant;
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{msg_send, ClassType};
+use objc2::{ClassType, msg_send};
 use objc2_app_kit::{
     NSApplicationActivationPolicy, NSBitmapImageRep, NSColorSpaceName, NSGraphicsContext, NSImage,
     NSRunningApplication, NSWorkspace,
 };
 use objc2_core_foundation::{CFString, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSDictionary, NSMutableDictionary, NSNumber, NSString};
+use tachyon_core::fs_safe::{ensure_private_dir, read_regular_file_capped};
+use tachyon_core::paths::{TachyonApp, app_cache_dir};
+use tachyon_core::process_names::{
+    clean_browser_helper_display_name, is_tachyon_or_legacy_bundle_id,
+};
+use tachyon_core::tcc;
 
 // === Public CoreAudio Process Discovery (zero permissions required) ===
 type OSStatus = i32;
@@ -65,7 +71,6 @@ const K_AX_VALUE_CG_SIZE_TYPE: u32 = 2;
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
-    fn AXIsProcessTrusted() -> bool;
     fn AXUIElementCreateApplication(pid: i32) -> AXUIElementRef;
     fn AXUIElementCopyAttributeValue(
         element: AXUIElementRef,
@@ -206,10 +211,6 @@ struct RunningAppInfo {
     is_accessory: bool,
 }
 
-pub fn is_accessibility_trusted() -> bool {
-    unsafe { AXIsProcessTrusted() }
-}
-
 fn snapshot_running_apps() -> Vec<RunningAppInfo> {
     let apps = NSWorkspace::sharedWorkspace().runningApplications();
     let mut out = Vec::with_capacity(apps.len());
@@ -249,22 +250,16 @@ fn is_webkit_boundary(ch: char) -> bool {
     matches!(ch, ' ' | 'の' | '(' | '（' | ':' | '—' | '–' | '-')
 }
 
-fn strip_webkit_suffix(name: &str) -> Option<&str> {
-    const SUFFIXES: &[&str] = &[
-        " Graphics and Media",
-        " グラフィックスとメディア",
-        " Web Content",
-        "のウェブコンテンツ",
-        " Networking",
-        " ネットワーク",
-        " Media",
-    ];
-    for suffix in SUFFIXES {
-        if let Some(prefix) = name.strip_suffix(suffix) {
-            let trimmed = prefix.trim();
-            if !trimmed.is_empty() {
-                return Some(trimmed);
-            }
+fn strip_webkit_suffix(name: &str) -> Option<String> {
+    let trimmed = name.trim();
+    let cleaned = clean_browser_helper_display_name(trimmed);
+    if !cleaned.is_empty() && cleaned != trimmed {
+        return Some(cleaned);
+    }
+    if let Some(prefix) = trimmed.strip_suffix(" Media") {
+        let p = prefix.trim();
+        if !p.is_empty() {
+            return Some(p.to_string());
         }
     }
     None
@@ -306,7 +301,7 @@ fn resolve_webkit_host_app<'a>(
             .max_by_key(|a| a.is_regular)
     };
 
-    if let Some(candidate) = stripped {
+    if let Some(ref candidate) = stripped {
         if let Some(host) = find_exact(candidate) {
             return Some(host);
         }
@@ -819,10 +814,10 @@ pub fn parse_ytmusic_player_bar_texts(
 /// and (when available) the player bar's live track title & artist (e.g. `ytmusic-player-bar`).
 /// Uses WebKit's native `AXUIElementsForSearchPredicate` for ~2ms extraction!
 fn try_read_ax_webapp_info(pid: i32) -> Option<AxWebAppInfo> {
+    if !tcc::is_accessibility_trusted() {
+        return None;
+    }
     unsafe {
-        if !AXIsProcessTrusted() {
-            return None;
-        }
         let app_el = AXUIElementCreateApplication(pid);
         if app_el.is_null() {
             return None;
@@ -1275,7 +1270,9 @@ pub fn discover_playing_audio_apps() -> Vec<PlayingProcess> {
                     host.bundle_path.clone(),
                 )
             } else {
-                (b, n, pid, bp)
+                let cleaned = clean_browser_helper_display_name(&n);
+                let display_name = if cleaned.is_empty() { n } else { cleaned };
+                (b, display_name, pid, bp)
             }
         } else {
             continue;
@@ -1283,9 +1280,7 @@ pub fn discover_playing_audio_apps() -> Vec<PlayingProcess> {
 
         if !bid.is_empty()
             && !bid.starts_with("com.apple.audio")
-            && bid != "com.takyone.feather-mixer"
-            && bid != "com.takyone.feather-notch"
-            && bid != "com.takyone.feather-bar"
+            && !is_tachyon_or_legacy_bundle_id(&bid)
             && !out.iter().any(|p: &PlayingProcess| p.bundle_id == bid)
         {
             out.push(PlayingProcess {
@@ -1634,14 +1629,29 @@ end tell
     })
 }
 
+fn apple_music_artwork_cache_path() -> PathBuf {
+    app_cache_dir(TachyonApp::Notch).join("music-art.img")
+}
+
 fn fetch_apple_music_artwork() -> Option<Vec<u8>> {
-    let tmp = "/tmp/feather-notch-music-art.img";
+    let art_path = apple_music_artwork_cache_path();
+    let cache_dir = art_path.parent()?;
+    ensure_private_dir(cache_dir).ok()?;
+    if let Ok(meta) = std::fs::symlink_metadata(&art_path)
+        && (meta.file_type().is_symlink() || !meta.file_type().is_file())
+    {
+        return None;
+    }
+    let escaped_path = art_path
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
     let script = format!(
         r#"
 tell application "Music"
     if (count of artworks of current track) > 0 then
         set rawBytes to raw data of artwork 1 of current track
-        set fp to open for access POSIX file "{tmp}" with write permission
+        set fp to open for access POSIX file "{escaped_path}" with write permission
         set eof fp to 0
         write rawBytes to fp
         close access fp
@@ -1651,8 +1661,8 @@ end tell
 "#
     );
     let _ = run_osascript(&script)?;
-    let bytes = std::fs::read(tmp).ok();
-    let _ = std::fs::remove_file(tmp);
+    let bytes = read_regular_file_capped(&art_path, 16 * 1024 * 1024).ok();
+    let _ = std::fs::remove_file(&art_path);
     bytes.filter(|b| !b.is_empty())
 }
 
@@ -3541,7 +3551,7 @@ unsafe fn ax_read_youtube_watch_clock(wa: AXUIElementRef) -> (f64, f64) {
 }
 
 /// Inspect an audible non-media visible tab (e.g. Google Search embedded YouTube player,
-/// X/Twitter, Reddit, blogs) so FeatherNotch tracks the ACTUALLY playing active tab
+/// X/Twitter, Reddit, blogs) so TachyonNotch tracks the ACTUALLY playing active tab
 /// instead of falling back to a silent background YouTube tab!
 unsafe fn ax_read_embedded_media_in_web_area(
     wa: AXUIElementRef,
@@ -3863,13 +3873,10 @@ pub fn score_transport_candidate(
 /// Prioritizes whichever window actually has an audible active tab (`🔊`) or live playing player!
 fn ax_scan_safari_windows(pid: i32) -> SafariAxScan {
     let mut scan = SafariAxScan::default();
-    if pid <= 0 {
+    if pid <= 0 || !tcc::is_accessibility_trusted() {
         return scan;
     }
     unsafe {
-        if !AXIsProcessTrusted() {
-            return scan;
-        }
         let app_el = AXUIElementCreateApplication(pid);
         if app_el.is_null() {
             return scan;
@@ -4044,13 +4051,10 @@ fn ax_scan_safari_windows(pid: i32) -> SafariAxScan {
 /// Quickly inspect the target browser/WebApp's visible `AXWebArea` to read whether its
 /// player button currently shows Pause (`Some(true)` = playing) or Play (`Some(false)` = paused).
 fn ax_detect_playback_state(pid: i32) -> Option<bool> {
-    if pid <= 0 {
+    if pid <= 0 || !tcc::is_accessibility_trusted() {
         return None;
     }
     unsafe {
-        if !AXIsProcessTrusted() {
-            return None;
-        }
         let app_el = AXUIElementCreateApplication(pid);
         if app_el.is_null() {
             return None;
@@ -4134,13 +4138,10 @@ fn ax_detect_playback_state(pid: i32) -> Option<bool> {
 /// Locate the player's Play, Pause, Next, or Previous button inside the target PID's
 /// Accessibility tree and trigger `AXPress` idempotently (never inverting Play vs Pause!).
 fn ax_press_transport_button(pid: i32, action: TransportAction, is_playing: bool) -> AxPressOutcome {
-    if pid <= 0 {
+    if pid <= 0 || !tcc::is_accessibility_trusted() {
         return AxPressOutcome::NotFound;
     }
     unsafe {
-        if !AXIsProcessTrusted() {
-            return AxPressOutcome::NotFound;
-        }
         let app_el = AXUIElementCreateApplication(pid);
         if app_el.is_null() {
             return AxPressOutcome::NotFound;
@@ -4929,7 +4930,7 @@ mod tests {
         assert!(!paused_browser_track_matches_open_urls(
             "Safari|Stream|",
             "https://www.twitch.tv/somechannel",
-            &["https://github.com/takyone/feather-notch".to_string()],
+            &["https://github.com/takyone/tachyon-suite".to_string()],
         ));
 
         // Cache clearing only removes the closed browser's cached YouTube entries
@@ -4950,5 +4951,17 @@ mod tests {
         clear_recent_browser_yt_cache(MediaSource::Safari);
         assert!(find_recent_browser_yt_by_id(MediaSource::Safari, "ClearTest01").is_none());
         assert!(find_recent_browser_yt_by_id(MediaSource::Chrome, "ClearTest02").is_some());
+    }
+
+    #[test]
+    fn apple_music_artwork_uses_private_cache_dir_never_tmp() {
+        let path = apple_music_artwork_cache_path();
+        assert!(
+            path.ends_with("Library/Caches/dev.takyone.tachyon-notch/music-art.img"),
+            "unexpected artwork cache path: {}",
+            path.display()
+        );
+        assert!(!path.starts_with("/tmp"));
+        assert!(!path.starts_with("/private/tmp"));
     }
 }

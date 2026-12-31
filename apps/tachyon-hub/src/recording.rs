@@ -668,7 +668,7 @@ impl RecordingEditorController {
                 false,
             )
         };
-        window.setTitle(&NSString::from_str("FeatherHub — Screen Recording"));
+        window.setTitle(&NSString::from_str("TachyonHub — Screen Recording"));
         window.setMinSize(CGSize::new(REC_MIN_W, REC_MIN_H));
         window.setLevel(3); // NSFloatingWindowLevel: surfaces cleanly over active apps & Full-Screen Spaces
         window.setHidesOnDeactivate(false);

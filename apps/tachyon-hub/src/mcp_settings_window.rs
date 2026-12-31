@@ -21,11 +21,15 @@ use objc2_foundation::{
 };
 use objc2_quartz_core::CATransaction;
 
+use tachyon_i18n::LanguagePref;
+use tachyon_ui::{LanguagePickerHandles, build_language_picker, tokens};
+
 use crate::config::{AgentApiConfig, AgentProfile, FeatherHubConfig};
 use crate::gateway_policy::{
     self, AclRule, AuthMode, ClientPolicy, DiagnosticSeverity, GatewayPolicyDocument,
     PolicyDiagnostic, PolicyValidationReport, RuleEffect,
 };
+use crate::i18n::HubMsg;
 use crate::icons;
 use crate::ipc::IpcAuditEntry;
 use crate::jobs::{self, GatewayExposeMode, JobDef, JobKind};
@@ -173,12 +177,12 @@ impl SettingsTab {
 
     pub fn label(self) -> &'static str {
         match self {
-            SettingsTab::General => "General",
-            SettingsTab::McpAgent => "MCP & Agent",
-            SettingsTab::Gateway => "Clients & Gateway",
-            SettingsTab::ClipboardShots => "Clipboard & Shots",
-            SettingsTab::Permissions => "Permissions",
-            SettingsTab::SearchAi => "Search & AI",
+            SettingsTab::General => HubMsg::TabGeneral.t(),
+            SettingsTab::McpAgent => HubMsg::TabMcpAgent.t(),
+            SettingsTab::Gateway => HubMsg::TabGateway.t(),
+            SettingsTab::ClipboardShots => HubMsg::TabClipboardShots.t(),
+            SettingsTab::Permissions => HubMsg::TabPermissions.t(),
+            SettingsTab::SearchAi => HubMsg::TabSearchAi.t(),
         }
     }
 
@@ -220,6 +224,7 @@ pub struct McpSettingsCallbacks {
     pub on_open_config_file: Box<dyn Fn()>,
     pub on_reload_indexes: Box<dyn Fn()>,
     pub on_open_permission_pane: Box<dyn Fn(&'static str)>,
+    pub on_language_changed: Box<dyn Fn()>,
 }
 
 // ============================================================================
@@ -252,7 +257,7 @@ impl McpFlippedView {
 }
 
 // ============================================================================
-// Obsidian Pill Button (hover-aware CALayer styling matching FeatherHub)
+// Obsidian Pill Button (hover-aware CALayer styling matching TachyonHub)
 // ============================================================================
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -526,15 +531,29 @@ pub struct McpSettingsIvars {
     current_client_status: RefCell<Option<McpClientStatus>>,
 
     // Left sidebar + multi-tab panes
+    brand_sub_lbl: RefCell<Option<Retained<NSTextField>>>,
     sidebar_buttons: RefCell<Vec<(SettingsTab, Retained<McpPillButton>)>>,
+    sidebar_tab_labels: RefCell<Vec<(SettingsTab, Retained<NSTextField>)>>,
     sidebar_mcp_badge: RefCell<Option<Retained<McpPillButton>>>,
     tab_panes: RefCell<Vec<(SettingsTab, Retained<NSScrollView>)>>,
 
     // General tab controls
+    gen_lang_picker: RefCell<Option<LanguagePickerHandles>>,
+    gen_lang_title_lbl: RefCell<Option<Retained<NSTextField>>>,
+    gen_lang_desc_lbl: RefCell<Option<Retained<NSTextField>>>,
+    gen_shortcuts_title_lbl: RefCell<Option<Retained<NSTextField>>>,
+    gen_hotkey_lbl: RefCell<Option<Retained<NSTextField>>>,
     gen_opt_space_btn: RefCell<Option<Retained<McpPillButton>>>,
     gen_cmd_space_btn: RefCell<Option<Retained<McpPillButton>>>,
     chk_gen_window_hotkeys: RefCell<Option<Retained<NSButton>>>,
+    gen_tab_order_title_lbl: RefCell<Option<Retained<NSTextField>>>,
+    gen_tab_order_desc_lbl: RefCell<Option<Retained<NSTextField>>>,
     gen_tab_order_lbl: RefCell<Option<Retained<NSTextField>>>,
+    gen_reset_tabs_btn: RefCell<Option<Retained<McpPillButton>>>,
+    gen_scripts_title_lbl: RefCell<Option<Retained<NSTextField>>>,
+    gen_manage_scripts_btn: RefCell<Option<Retained<McpPillButton>>>,
+    gen_edit_config_btn: RefCell<Option<Retained<McpPillButton>>>,
+    gen_reload_btn: RefCell<Option<Retained<McpPillButton>>>,
     gen_feedback_lbl: RefCell<Option<Retained<NSTextField>>>,
 
     // Clipboard & Shots tab controls
@@ -545,8 +564,13 @@ pub struct McpSettingsIvars {
     shot_retention_btns: RefCell<Vec<(u32, Retained<McpPillButton>)>>,
 
     // Permissions tab controls
+    perm_card_title_lbl: RefCell<Option<Retained<NSTextField>>>,
+    perm_card_desc_lbl: RefCell<Option<Retained<NSTextField>>>,
+    perm_refresh_btn: RefCell<Option<Retained<McpPillButton>>>,
     perm_ax_status_lbl: RefCell<Option<Retained<NSTextField>>>,
     perm_sr_status_lbl: RefCell<Option<Retained<NSTextField>>>,
+    perm_auto_status_lbl: RefCell<Option<Retained<NSTextField>>>,
+    perm_open_btns: RefCell<Vec<Retained<McpPillButton>>>,
 
     // Search & AI tab controls
     chk_sem_enabled: RefCell<Option<Retained<NSButton>>>,
@@ -1301,6 +1325,48 @@ define_class!(
             self.select_tab(SettingsTab::McpAgent);
         }
 
+        #[unsafe(method(onGenLanguageClicked:))]
+        fn on_gen_language_clicked(&self, sender: Option<&NSObject>) {
+            let Some(sender_obj) = sender else { return };
+            let sender_ptr = sender_obj as *const NSObject as *const AnyObject;
+            let chosen_tag = self
+                .ivars()
+                .gen_lang_picker
+                .borrow()
+                .as_ref()
+                .and_then(|handles| {
+                    handles.buttons.iter().find_map(|(tag, btn)| {
+                        if (Retained::as_ptr(btn) as *const AnyObject) == sender_ptr {
+                            Some(*tag)
+                        } else {
+                            None
+                        }
+                    })
+                });
+            let Some(tag) = chosen_tag else { return };
+            let pref = LanguagePref::from_tag(tag);
+            if tachyon_i18n::set_and_save_pref(pref).is_err() {
+                tachyon_i18n::set_current_pref(pref);
+            }
+            tachyon_i18n::broadcast_language_changed(pref);
+            self.refresh_localized_labels();
+            self.set_gen_feedback(match pref {
+                LanguagePref::System => tachyon_i18n::tr(
+                    "✓ Language set to System (shared across Tachyon Suite)",
+                    "✓ 表示言語を「システム」に設定しました（Tachyon Suite 共通）",
+                ),
+                LanguagePref::En => tachyon_i18n::tr(
+                    "✓ Language set to English (shared across Tachyon Suite)",
+                    "✓ 表示言語を English に設定しました（Tachyon Suite 共通）",
+                ),
+                LanguagePref::Ja => tachyon_i18n::tr(
+                    "✓ Language set to Japanese (shared across Tachyon Suite)",
+                    "✓ 表示言語を日本語に設定しました（Tachyon Suite 共通）",
+                ),
+            });
+            (self.ivars().callbacks.on_language_changed)();
+        }
+
         #[unsafe(method(onGenHotkeyClicked:))]
         fn on_gen_hotkey_clicked(&self, sender: Option<&McpPillButton>) {
             let Some(btn) = sender else { return };
@@ -1528,7 +1594,7 @@ impl McpSettingsWindowController {
                 false,
             )
         };
-        window.setTitle(&NSString::from_str("FeatherHub Settings"));
+        window.setTitle(&NSString::from_str(HubMsg::SettingsWindowTitle.t()));
         unsafe { window.setReleasedWhenClosed(false) };
         if let Some(dark) = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }) {
             window.setAppearance(Some(&dark));
@@ -1552,21 +1618,40 @@ impl McpSettingsWindowController {
             active_tab: Cell::new(SettingsTab::General),
             selected_client: Cell::new(default_client),
             current_client_status: RefCell::new(None),
+            brand_sub_lbl: RefCell::new(None),
             sidebar_buttons: RefCell::new(Vec::new()),
+            sidebar_tab_labels: RefCell::new(Vec::new()),
             sidebar_mcp_badge: RefCell::new(None),
             tab_panes: RefCell::new(Vec::new()),
+            gen_lang_picker: RefCell::new(None),
+            gen_lang_title_lbl: RefCell::new(None),
+            gen_lang_desc_lbl: RefCell::new(None),
+            gen_shortcuts_title_lbl: RefCell::new(None),
+            gen_hotkey_lbl: RefCell::new(None),
             gen_opt_space_btn: RefCell::new(None),
             gen_cmd_space_btn: RefCell::new(None),
             chk_gen_window_hotkeys: RefCell::new(None),
+            gen_tab_order_title_lbl: RefCell::new(None),
+            gen_tab_order_desc_lbl: RefCell::new(None),
             gen_tab_order_lbl: RefCell::new(None),
+            gen_reset_tabs_btn: RefCell::new(None),
+            gen_scripts_title_lbl: RefCell::new(None),
+            gen_manage_scripts_btn: RefCell::new(None),
+            gen_edit_config_btn: RefCell::new(None),
+            gen_reload_btn: RefCell::new(None),
             gen_feedback_lbl: RefCell::new(None),
             chk_clip_auto_paste: RefCell::new(None),
             clip_limit_btns: RefCell::new(Vec::new()),
             chk_shots_handoff: RefCell::new(None),
             chk_shots_auto_ocr: RefCell::new(None),
             shot_retention_btns: RefCell::new(Vec::new()),
+            perm_card_title_lbl: RefCell::new(None),
+            perm_card_desc_lbl: RefCell::new(None),
+            perm_refresh_btn: RefCell::new(None),
             perm_ax_status_lbl: RefCell::new(None),
             perm_sr_status_lbl: RefCell::new(None),
+            perm_auto_status_lbl: RefCell::new(None),
+            perm_open_btns: RefCell::new(Vec::new()),
             chk_sem_enabled: RefCell::new(None),
             sem_http_btn: RefCell::new(None),
             sem_apple_btn: RefCell::new(None),
@@ -1679,11 +1764,13 @@ impl McpSettingsWindowController {
         serving: bool,
     ) {
         let was_visible = self.ivars().window.isVisible();
+        let _ = tachyon_i18n::init_from_disk();
         *self.ivars().gateway_last_render_key.borrow_mut() = None;
         if !was_visible {
             self.ivars().policy_text_dirty.set(false);
         }
         self.sync_full_config(cfg, serving, true);
+        self.refresh_localized_labels();
         self.set_client_toast("", FeedbackTone::Muted);
         self.set_gateway_toast("", FeedbackTone::Muted);
         if let Some(copy_btn) = self.ivars().gw_copy_setup_btn.borrow().as_ref() {
@@ -2000,7 +2087,82 @@ impl McpSettingsWindowController {
         }
     }
 
+    fn refresh_localized_labels(&self) {
+        self.ivars()
+            .window
+            .setTitle(&NSString::from_str(HubMsg::SettingsWindowTitle.t()));
+        if let Some(lbl) = self.ivars().brand_sub_lbl.borrow().as_ref() {
+            lbl.setStringValue(&NSString::from_str(HubMsg::SettingsBrandSub.t()));
+        }
+        for (tab, lbl) in self.ivars().sidebar_tab_labels.borrow().iter() {
+            lbl.setStringValue(&NSString::from_str(tab.label()));
+        }
+        if let Some(picker) = self.ivars().gen_lang_picker.borrow().as_ref() {
+            let options = tachyon_i18n::language_picker_options();
+            for ((tag, btn), (_, label)) in picker.buttons.iter().zip(options.iter()) {
+                btn.set_label(label);
+                let _ = tag;
+            }
+            picker.set_selected(tachyon_i18n::current_pref().as_tag());
+        }
+        if let Some(lbl) = self.ivars().gen_lang_title_lbl.borrow().as_ref() {
+            lbl.setStringValue(&NSString::from_str(HubMsg::LanguageCardTitle.t()));
+        }
+        if let Some(lbl) = self.ivars().gen_lang_desc_lbl.borrow().as_ref() {
+            lbl.setStringValue(&NSString::from_str(HubMsg::LanguageCardDesc.t()));
+        }
+        if let Some(lbl) = self.ivars().gen_shortcuts_title_lbl.borrow().as_ref() {
+            lbl.setStringValue(&NSString::from_str(HubMsg::GenShortcutsTitle.t()));
+        }
+        if let Some(lbl) = self.ivars().gen_hotkey_lbl.borrow().as_ref() {
+            lbl.setStringValue(&NSString::from_str(HubMsg::GenHotkeyLabel.t()));
+        }
+        if let Some(chk) = self.ivars().chk_gen_window_hotkeys.borrow().as_ref() {
+            chk.setTitle(&NSString::from_str(HubMsg::GenWindowHotkeysCheck.t()));
+        }
+        if let Some(lbl) = self.ivars().gen_tab_order_title_lbl.borrow().as_ref() {
+            lbl.setStringValue(&NSString::from_str(HubMsg::GenTabOrderTitle.t()));
+        }
+        if let Some(lbl) = self.ivars().gen_tab_order_desc_lbl.borrow().as_ref() {
+            lbl.setStringValue(&NSString::from_str(HubMsg::GenTabOrderDesc.t()));
+        }
+        if let Some(btn) = self.ivars().gen_reset_tabs_btn.borrow().as_ref() {
+            btn.set_label(HubMsg::GenResetTabOrderBtn.t());
+        }
+        if let Some(lbl) = self.ivars().gen_scripts_title_lbl.borrow().as_ref() {
+            lbl.setStringValue(&NSString::from_str(HubMsg::GenScriptsConfigTitle.t()));
+        }
+        if let Some(btn) = self.ivars().gen_manage_scripts_btn.borrow().as_ref() {
+            btn.set_label(HubMsg::GenManageScriptsBtn.t());
+        }
+        if let Some(btn) = self.ivars().gen_edit_config_btn.borrow().as_ref() {
+            btn.set_label(HubMsg::GenEditConfigBtn.t());
+        }
+        if let Some(btn) = self.ivars().gen_reload_btn.borrow().as_ref() {
+            btn.set_label(HubMsg::GenReloadBtn.t());
+        }
+        if let Some(lbl) = self.ivars().perm_card_title_lbl.borrow().as_ref() {
+            lbl.setStringValue(&NSString::from_str(HubMsg::PermsCardTitle.t()));
+        }
+        if let Some(lbl) = self.ivars().perm_card_desc_lbl.borrow().as_ref() {
+            lbl.setStringValue(&NSString::from_str(HubMsg::PermsCardDesc.t()));
+        }
+        if let Some(btn) = self.ivars().perm_refresh_btn.borrow().as_ref() {
+            btn.set_label(HubMsg::PermsRefreshBtn.t());
+        }
+        if let Some(lbl) = self.ivars().perm_auto_status_lbl.borrow().as_ref() {
+            lbl.setStringValue(&NSString::from_str(HubMsg::PermsOptional.t()));
+        }
+        for btn in self.ivars().perm_open_btns.borrow().iter() {
+            btn.set_label(HubMsg::PermsOpenSettingsBtn.t());
+        }
+        self.sync_permissions_controls();
+    }
+
     fn sync_general_controls(&self, cfg: &FeatherHubConfig) {
+        if let Some(picker) = self.ivars().gen_lang_picker.borrow().as_ref() {
+            picker.set_selected(tachyon_i18n::current_pref().as_tag());
+        }
         let is_cmd = cfg.launcher_hotkey == "cmd+space";
         if let Some(b) = self.ivars().gen_opt_space_btn.borrow().as_ref() {
             b.set_style(if !is_cmd {
@@ -2051,27 +2213,27 @@ impl McpSettingsWindowController {
         let sr_ok = window_mgr::is_screen_recording_granted();
         if let Some(lbl) = self.ivars().perm_ax_status_lbl.borrow().as_ref() {
             lbl.setStringValue(&NSString::from_str(if ax_ok {
-                "✓ Granted"
+                HubMsg::PermsGranted.t()
             } else {
-                "⚠ Not Granted"
+                HubMsg::PermsNotGranted.t()
             }));
             let c = if ax_ok {
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.36, 0.94, 0.72, 0.98)
+                tokens::accent_green()
             } else {
-                NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.80, 0.36, 0.98)
+                tokens::accent_amber()
             };
             lbl.setTextColor(Some(&c));
         }
         if let Some(lbl) = self.ivars().perm_sr_status_lbl.borrow().as_ref() {
             lbl.setStringValue(&NSString::from_str(if sr_ok {
-                "✓ Granted"
+                HubMsg::PermsGranted.t()
             } else {
-                "⚠ Not Granted"
+                HubMsg::PermsNotGranted.t()
             }));
             let c = if sr_ok {
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.36, 0.94, 0.72, 0.98)
+                tokens::accent_green()
             } else {
-                NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.80, 0.36, 0.98)
+                tokens::accent_amber()
             };
             lbl.setTextColor(Some(&c));
         }
@@ -2127,21 +2289,22 @@ impl McpSettingsWindowController {
 
         let brand = make_label(
             mtm,
-            "FeatherHub",
+            "TachyonHub",
             CGRect::new(CGPoint::new(16.0, 18.0), CGSize::new(SIDEBAR_W - 32.0, 20.0)),
             NSFont::systemFontOfSize_weight(15.0, 0.38),
-            NSColor::colorWithCalibratedWhite_alpha(1.0, 0.96),
+            tokens::text_primary(),
         );
         sidebar.addSubview(&brand);
 
         let brand_sub = make_label(
             mtm,
-            "Preferences & Agent Hub",
+            HubMsg::SettingsBrandSub.t(),
             CGRect::new(CGPoint::new(16.0, 39.0), CGSize::new(SIDEBAR_W - 32.0, 14.0)),
             NSFont::systemFontOfSize(10.5),
-            NSColor::colorWithCalibratedWhite_alpha(1.0, 0.44),
+            tokens::text_muted(),
         );
         sidebar.addSubview(&brand_sub);
+        *self.ivars().brand_sub_lbl.borrow_mut() = Some(brand_sub);
 
         let mcp_badge = McpPillButton::new(
             mtm,
@@ -2165,6 +2328,7 @@ impl McpSettingsWindowController {
         sidebar.addSubview(&s_div);
 
         let mut sb_btns: Vec<(SettingsTab, Retained<McpPillButton>)> = Vec::new();
+        let mut sb_lbls: Vec<(SettingsTab, Retained<NSTextField>)> = Vec::new();
         let mut sy = 110.0;
         for &tab in SettingsTab::all() {
             let btn = McpPillButton::new(
@@ -2190,9 +2354,7 @@ impl McpSettingsWindowController {
                 );
                 iv.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
                 iv.setImage(Some(&img));
-                iv.setContentTintColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
-                    0.46, 0.90, 0.95, 0.92,
-                )));
+                iv.setContentTintColor(Some(&tokens::accent_cyan()));
                 btn.addSubview(&iv);
             }
             let lbl = make_label(
@@ -2200,14 +2362,16 @@ impl McpSettingsWindowController {
                 tab.label(),
                 CGRect::new(CGPoint::new(34.0, 9.0), CGSize::new(SIDEBAR_W - 62.0, 16.0)),
                 NSFont::systemFontOfSize_weight(12.0, 0.22),
-                NSColor::colorWithCalibratedWhite_alpha(1.0, 0.90),
+                tokens::text_primary(),
             );
             btn.addSubview(&lbl);
             sidebar.addSubview(&btn);
             sb_btns.push((tab, btn));
+            sb_lbls.push((tab, lbl));
             sy += 40.0;
         }
         *self.ivars().sidebar_buttons.borrow_mut() = sb_btns;
+        *self.ivars().sidebar_tab_labels.borrow_mut() = sb_lbls;
 
         let ver = make_label(
             mtm,
@@ -2343,25 +2507,72 @@ impl McpSettingsWindowController {
 
         let doc = McpFlippedView::new(
             mtm,
-            CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(CONTENT_W, win_h)),
+            CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(CONTENT_W, win_h.max(556.0))),
         );
 
-        // Card 1: Shortcuts
-        let c1 = make_card_view(mtm, CGRect::new(CGPoint::new(CARD_X, 16.0), CGSize::new(CARD_W, 148.0)));
-        c1.addSubview(&make_label(
+        // Card 0: Language (`System` | `English` | `日本語`, shared across Tachyon Suite)
+        let c0 = make_card_view(
             mtm,
-            "Launcher & Window Shortcuts",
+            CGRect::new(CGPoint::new(CARD_X, 16.0), CGSize::new(CARD_W, 96.0)),
+        );
+        let lang_title = make_label(
+            mtm,
+            HubMsg::LanguageCardTitle.t(),
+            CGRect::new(CGPoint::new(16.0, 13.0), CGSize::new(260.0, 18.0)),
+            NSFont::systemFontOfSize_weight(13.5, 0.35),
+            tokens::text_primary(),
+        );
+        c0.addSubview(&lang_title);
+        *self.ivars().gen_lang_title_lbl.borrow_mut() = Some(lang_title);
+
+        let lang_desc = make_label(
+            mtm,
+            HubMsg::LanguageCardDesc.t(),
+            CGRect::new(CGPoint::new(16.0, 34.0), CGSize::new(CARD_W - 32.0, 15.0)),
+            NSFont::systemFontOfSize(11.0),
+            tokens::text_secondary(),
+        );
+        c0.addSubview(&lang_desc);
+        *self.ivars().gen_lang_desc_lbl.borrow_mut() = Some(lang_desc);
+
+        let lang_picker = build_language_picker(
+            mtm,
+            CGRect::new(CGPoint::new(16.0, 56.0), CGSize::new(320.0, 30.0)),
+            "",
+            tachyon_i18n::language_picker_options(),
+            tachyon_i18n::current_pref().as_tag(),
+            self,
+            sel!(onGenLanguageClicked:),
+        );
+        c0.addSubview(&lang_picker.container);
+        *self.ivars().gen_lang_picker.borrow_mut() = Some(lang_picker);
+        doc.addSubview(&c0);
+
+        // Card 1: Shortcuts
+        let c1 = make_card_view(
+            mtm,
+            CGRect::new(CGPoint::new(CARD_X, 124.0), CGSize::new(CARD_W, 148.0)),
+        );
+        let shortcuts_title = make_label(
+            mtm,
+            HubMsg::GenShortcutsTitle.t(),
             CGRect::new(CGPoint::new(16.0, 14.0), CGSize::new(400.0, 18.0)),
             NSFont::systemFontOfSize_weight(13.5, 0.35),
-            NSColor::colorWithCalibratedWhite_alpha(1.0, 0.96),
-        ));
-        c1.addSubview(&make_label(
+            tokens::text_primary(),
+        );
+        c1.addSubview(&shortcuts_title);
+        *self.ivars().gen_shortcuts_title_lbl.borrow_mut() = Some(shortcuts_title);
+
+        let hotkey_lbl = make_label(
             mtm,
-            "Launcher Activation Hotkey",
-            CGRect::new(CGPoint::new(16.0, 44.0), CGSize::new(220.0, 16.0)),
+            HubMsg::GenHotkeyLabel.t(),
+            CGRect::new(CGPoint::new(16.0, 44.0), CGSize::new(260.0, 16.0)),
             NSFont::systemFontOfSize(11.5),
-            NSColor::colorWithCalibratedWhite_alpha(1.0, 0.72),
-        ));
+            tokens::text_secondary(),
+        );
+        c1.addSubview(&hotkey_lbl);
+        *self.ivars().gen_hotkey_lbl.borrow_mut() = Some(hotkey_lbl);
+
         let opt_btn = McpPillButton::new(
             mtm,
             CGRect::new(CGPoint::new(16.0, 66.0), CGSize::new(108.0, 26.0)),
@@ -2393,7 +2604,7 @@ impl McpSettingsWindowController {
 
         let chk_win = make_checkbox(
             mtm,
-            "Enable Global Window Snapping Hotkeys (⌃⌥← / → / ↑ / ↓ / ↩ / C)",
+            HubMsg::GenWindowHotkeysCheck.t(),
             CGRect::new(CGPoint::new(16.0, 108.0), CGSize::new(CARD_W - 32.0, 20.0)),
             self,
             sel!(onGenWindowHotkeysChanged:),
@@ -2403,27 +2614,36 @@ impl McpSettingsWindowController {
         doc.addSubview(&c1);
 
         // Card 2: Launcher Tab Order
-        let c2 = make_card_view(mtm, CGRect::new(CGPoint::new(CARD_X, 176.0), CGSize::new(CARD_W, 128.0)));
-        c2.addSubview(&make_label(
+        let c2 = make_card_view(
             mtm,
-            "Launcher Top Domain Order",
+            CGRect::new(CGPoint::new(CARD_X, 284.0), CGSize::new(CARD_W, 128.0)),
+        );
+        let tab_order_title = make_label(
+            mtm,
+            HubMsg::GenTabOrderTitle.t(),
             CGRect::new(CGPoint::new(16.0, 14.0), CGSize::new(360.0, 18.0)),
             NSFont::systemFontOfSize_weight(13.5, 0.35),
-            NSColor::colorWithCalibratedWhite_alpha(1.0, 0.96),
-        ));
-        c2.addSubview(&make_label(
+            tokens::text_primary(),
+        );
+        c2.addSubview(&tab_order_title);
+        *self.ivars().gen_tab_order_title_lbl.borrow_mut() = Some(tab_order_title);
+
+        let tab_order_desc = make_label(
             mtm,
-            "Drag any domain tab left or right inside the Launcher (All · Services · Context · System).",
+            HubMsg::GenTabOrderDesc.t(),
             CGRect::new(CGPoint::new(16.0, 36.0), CGSize::new(CARD_W - 32.0, 15.0)),
             NSFont::systemFontOfSize(11.0),
-            NSColor::colorWithCalibratedWhite_alpha(1.0, 0.54),
-        ));
+            tokens::text_secondary(),
+        );
+        c2.addSubview(&tab_order_desc);
+        *self.ivars().gen_tab_order_desc_lbl.borrow_mut() = Some(tab_order_desc);
+
         let order_lbl = make_label(
             mtm,
             "All  ›  Services  ›  Context  ›  System",
             CGRect::new(CGPoint::new(16.0, 58.0), CGSize::new(CARD_W - 32.0, 16.0)),
             NSFont::monospacedSystemFontOfSize_weight(10.5, 0.15),
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.42, 0.90, 0.95, 0.92),
+            tokens::accent_cyan(),
         );
         c2.addSubview(&order_lbl);
         *self.ivars().gen_tab_order_lbl.borrow_mut() = Some(order_lbl);
@@ -2431,7 +2651,7 @@ impl McpSettingsWindowController {
         let reset_btn = McpPillButton::new(
             mtm,
             CGRect::new(CGPoint::new(16.0, 86.0), CGSize::new(212.0, 26.0)),
-            "Reset Domain Order to Default",
+            HubMsg::GenResetTabOrderBtn.t(),
             PillStyle::Neutral,
             7.0,
             11.0,
@@ -2444,21 +2664,28 @@ impl McpSettingsWindowController {
             "Reset Launcher top domain order to default (All · Services · Context · System)",
         )));
         c2.addSubview(&reset_btn);
+        *self.ivars().gen_reset_tabs_btn.borrow_mut() = Some(reset_btn);
         doc.addSubview(&c2);
 
         // Card 3: Scripts & Workspace
-        let c3 = make_card_view(mtm, CGRect::new(CGPoint::new(CARD_X, 316.0), CGSize::new(CARD_W, 112.0)));
-        c3.addSubview(&make_label(
+        let c3 = make_card_view(
             mtm,
-            "Scripts & Configuration",
+            CGRect::new(CGPoint::new(CARD_X, 424.0), CGSize::new(CARD_W, 112.0)),
+        );
+        let scripts_title = make_label(
+            mtm,
+            HubMsg::GenScriptsConfigTitle.t(),
             CGRect::new(CGPoint::new(16.0, 14.0), CGSize::new(360.0, 18.0)),
             NSFont::systemFontOfSize_weight(13.5, 0.35),
-            NSColor::colorWithCalibratedWhite_alpha(1.0, 0.96),
-        ));
-        c3.addSubview(&McpPillButton::new(
+            tokens::text_primary(),
+        );
+        c3.addSubview(&scripts_title);
+        *self.ivars().gen_scripts_title_lbl.borrow_mut() = Some(scripts_title);
+
+        let manage_btn = McpPillButton::new(
             mtm,
             CGRect::new(CGPoint::new(16.0, 46.0), CGSize::new(152.0, 28.0)),
-            "Manage Scripts…",
+            HubMsg::GenManageScriptsBtn.t(),
             PillStyle::Neutral,
             7.0,
             11.5,
@@ -2466,11 +2693,14 @@ impl McpSettingsWindowController {
             0,
             self,
             sel!(onGenOpenScriptsClicked:),
-        ));
-        c3.addSubview(&McpPillButton::new(
+        );
+        c3.addSubview(&manage_btn);
+        *self.ivars().gen_manage_scripts_btn.borrow_mut() = Some(manage_btn);
+
+        let edit_cfg_btn = McpPillButton::new(
             mtm,
             CGRect::new(CGPoint::new(178.0, 46.0), CGSize::new(146.0, 28.0)),
-            "Edit Config JSON",
+            HubMsg::GenEditConfigBtn.t(),
             PillStyle::Neutral,
             7.0,
             11.5,
@@ -2478,11 +2708,14 @@ impl McpSettingsWindowController {
             0,
             self,
             sel!(onGenOpenConfigClicked:),
-        ));
-        c3.addSubview(&McpPillButton::new(
+        );
+        c3.addSubview(&edit_cfg_btn);
+        *self.ivars().gen_edit_config_btn.borrow_mut() = Some(edit_cfg_btn);
+
+        let reload_btn = McpPillButton::new(
             mtm,
-            CGRect::new(CGPoint::new(334.0, 46.0), CGSize::new(168.0, 28.0)),
-            "Reload Apps & Scripts",
+            CGRect::new(CGPoint::new(334.0, 46.0), CGSize::new(180.0, 28.0)),
+            HubMsg::GenReloadBtn.t(),
             PillStyle::Neutral,
             7.0,
             11.5,
@@ -2490,13 +2723,16 @@ impl McpSettingsWindowController {
             0,
             self,
             sel!(onGenReloadClicked:),
-        ));
+        );
+        c3.addSubview(&reload_btn);
+        *self.ivars().gen_reload_btn.borrow_mut() = Some(reload_btn);
+
         let gen_fb = make_label(
             mtm,
             "",
             CGRect::new(CGPoint::new(16.0, 84.0), CGSize::new(CARD_W - 32.0, 15.0)),
             NSFont::systemFontOfSize(11.0),
-            NSColor::colorWithSRGBRed_green_blue_alpha(0.36, 0.94, 0.72, 0.96),
+            tokens::accent_green(),
         );
         c3.addSubview(&gen_fb);
         *self.ivars().gen_feedback_lbl.borrow_mut() = Some(gen_fb);
@@ -2579,7 +2815,7 @@ impl McpSettingsWindowController {
         ));
         let chk_ho = make_checkbox(
             mtm,
-            "Intercept macOS ⌘⇧5 / ⌘⇧4 / ⌘⇧3 captures into FeatherHub Editor (Opt-in)",
+            "Intercept macOS ⌘⇧5 / ⌘⇧4 / ⌘⇧3 captures into TachyonHub Editor (Opt-in)",
             CGRect::new(CGPoint::new(16.0, 44.0), CGSize::new(CARD_W - 32.0, 20.0)),
             self,
             sel!(onClipCheckboxChanged:),
@@ -2648,17 +2884,20 @@ impl McpSettingsWindowController {
         );
 
         let card = make_card_view(mtm, CGRect::new(CGPoint::new(CARD_X, 16.0), CGSize::new(CARD_W, 276.0)));
-        card.addSubview(&make_label(
+        let perm_title = make_label(
             mtm,
-            "macOS System Permissions",
+            HubMsg::PermsCardTitle.t(),
             CGRect::new(CGPoint::new(16.0, 14.0), CGSize::new(340.0, 18.0)),
             NSFont::systemFontOfSize_weight(13.5, 0.35),
-            NSColor::colorWithCalibratedWhite_alpha(1.0, 0.96),
-        ));
-        card.addSubview(&McpPillButton::new(
+            tokens::text_primary(),
+        );
+        card.addSubview(&perm_title);
+        *self.ivars().perm_card_title_lbl.borrow_mut() = Some(perm_title);
+
+        let perm_refresh = McpPillButton::new(
             mtm,
             CGRect::new(CGPoint::new(CARD_W - 126.0, 11.0), CGSize::new(110.0, 24.0)),
-            "Refresh Status",
+            HubMsg::PermsRefreshBtn.t(),
             PillStyle::Neutral,
             7.0,
             11.0,
@@ -2666,14 +2905,19 @@ impl McpSettingsWindowController {
             0,
             self,
             sel!(onPermRefreshClicked:),
-        ));
-        card.addSubview(&make_label(
+        );
+        card.addSubview(&perm_refresh);
+        *self.ivars().perm_refresh_btn.borrow_mut() = Some(perm_refresh);
+
+        let perm_desc = make_label(
             mtm,
-            "All permissions are optional — grant only what you use, then click Refresh Status.",
+            HubMsg::PermsCardDesc.t(),
             CGRect::new(CGPoint::new(16.0, 38.0), CGSize::new(CARD_W - 32.0, 15.0)),
             NSFont::systemFontOfSize(11.0),
-            NSColor::colorWithCalibratedWhite_alpha(1.0, 0.54),
-        ));
+            tokens::text_secondary(),
+        );
+        card.addSubview(&perm_desc);
+        *self.ivars().perm_card_desc_lbl.borrow_mut() = Some(perm_desc);
 
         let rows = [
             (
@@ -2693,6 +2937,7 @@ impl McpSettingsWindowController {
             ),
         ];
 
+        let mut open_btns = Vec::new();
         for (i, (tag, title, desc)) in rows.into_iter().enumerate() {
             let ry = 66.0 + i as f64 * 66.0;
             card.addSubview(&make_divider(
@@ -2704,32 +2949,34 @@ impl McpSettingsWindowController {
                 title,
                 CGRect::new(CGPoint::new(16.0, ry + 12.0), CGSize::new(220.0, 16.0)),
                 NSFont::systemFontOfSize_weight(12.5, 0.3),
-                NSColor::colorWithCalibratedWhite_alpha(1.0, 0.94),
+                tokens::text_primary(),
             ));
             let st_lbl = make_label(
                 mtm,
-                if tag == 2 { "Optional" } else { "Checking…" },
+                if tag == 2 { HubMsg::PermsOptional.t() } else { "Checking…" },
                 CGRect::new(CGPoint::new(240.0, ry + 12.0), CGSize::new(120.0, 16.0)),
                 NSFont::systemFontOfSize_weight(11.5, 0.25),
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.42, 0.90, 0.95, 0.92),
+                tokens::accent_cyan(),
             );
             card.addSubview(&st_lbl);
             if tag == 0 {
                 *self.ivars().perm_ax_status_lbl.borrow_mut() = Some(st_lbl);
             } else if tag == 1 {
                 *self.ivars().perm_sr_status_lbl.borrow_mut() = Some(st_lbl);
+            } else {
+                *self.ivars().perm_auto_status_lbl.borrow_mut() = Some(st_lbl);
             }
             card.addSubview(&make_label(
                 mtm,
                 desc,
                 CGRect::new(CGPoint::new(16.0, ry + 34.0), CGSize::new(CARD_W - 156.0, 15.0)),
                 NSFont::systemFontOfSize(10.5),
-                NSColor::colorWithCalibratedWhite_alpha(1.0, 0.52),
+                tokens::text_muted(),
             ));
-            card.addSubview(&McpPillButton::new(
+            let open_btn = McpPillButton::new(
                 mtm,
                 CGRect::new(CGPoint::new(CARD_W - 134.0, ry + 18.0), CGSize::new(118.0, 26.0)),
-                "Open Settings…",
+                HubMsg::PermsOpenSettingsBtn.t(),
                 PillStyle::Neutral,
                 7.0,
                 11.0,
@@ -2737,8 +2984,11 @@ impl McpSettingsWindowController {
                 tag,
                 self,
                 sel!(onPermOpenPaneClicked:),
-            ));
+            );
+            card.addSubview(&open_btn);
+            open_btns.push(open_btn);
         }
+        *self.ivars().perm_open_btns.borrow_mut() = open_btns;
 
         doc.addSubview(&card);
         sv.setDocumentView(Some(&doc));
@@ -2900,7 +3150,7 @@ impl McpSettingsWindowController {
 
         let sub = make_multiline_label(
             mtm,
-            "Local-only Unix socket with peer UID verification — zero network listeners.\nFeatherHub restarts never drop agent sessions.",
+            "Local-only Unix socket with peer UID verification — zero network listeners.\nTachyonHub restarts never drop agent sessions.",
             CGRect::new(CGPoint::new(16.0, 36.0), CGSize::new(438.0, 30.0)),
             NSFont::systemFontOfSize(11.0),
             NSColor::colorWithCalibratedWhite_alpha(1.0, 0.60),
@@ -3323,7 +3573,7 @@ impl McpSettingsWindowController {
 
         let foot = make_single_line_label(
             mtm,
-            "Clients connect via stdio (`fhub --mcp --profile <client>`) over this local Unix socket.",
+            "Clients connect via stdio (`tyhub --mcp --profile <client>`) over this local Unix socket.",
             CGRect::new(CGPoint::new(16.0, 78.0), CGSize::new(CARD_W - 32.0, 14.0)),
             NSFont::systemFontOfSize(10.0),
             NSColor::colorWithCalibratedWhite_alpha(1.0, 0.44),
@@ -3405,7 +3655,7 @@ impl McpSettingsWindowController {
 
         let sub = make_single_line_label(
             mtm,
-            "Connect any AI Client once via fhub — swap agents anytime with zero lock-in.",
+            "Connect any AI Client once via tyhub — swap agents anytime with zero lock-in.",
             CGRect::new(CGPoint::new(16.0, 38.0), CGSize::new(CARD_W - 32.0, 14.0)),
             NSFont::systemFontOfSize(10.6),
             NSColor::colorWithCalibratedWhite_alpha(1.0, 0.56),
@@ -3948,7 +4198,7 @@ impl McpSettingsWindowController {
             sel!(onGatewayPolicyOpenFileClicked:),
         );
         open_file_btn.setToolTip(Some(&NSString::from_str(
-            "Reveal ~/.config/feather-hub/gateway-policy.json in Finder (writes default if missing)",
+            "Reveal ~/.config/tachyon-hub/gateway-policy.json in Finder (writes default if missing)",
         )));
         policy_container.addSubview(&open_file_btn);
 
@@ -3968,7 +4218,7 @@ impl McpSettingsWindowController {
             sel!(onGatewayPolicyOpenSchemaClicked:),
         );
         schema_btn.setToolTip(Some(&NSString::from_str(
-            "Ensure & reveal ~/.config/feather-hub/gateway-policy.schema.json (Draft 2020-12)",
+            "Ensure & reveal ~/.config/tachyon-hub/gateway-policy.schema.json (Draft 2020-12)",
         )));
         policy_container.addSubview(&schema_btn);
 
@@ -4062,7 +4312,7 @@ impl McpSettingsWindowController {
 
         let sub = make_label(
             mtm,
-            "Filtered locally before any response leaves FeatherHub",
+            "Filtered locally before any response leaves TachyonHub",
             CGRect::new(CGPoint::new(CARD_W - 340.0, 14.0), CGSize::new(324.0, 15.0)),
             NSFont::systemFontOfSize(10.5),
             NSColor::colorWithCalibratedWhite_alpha(1.0, 0.48),
@@ -4778,7 +5028,7 @@ impl McpSettingsWindowController {
             );
             let empty_lbl = make_multiline_label(
                 mtm,
-                "No MCP Services registered yet.\nAdd one in Jobs Manager (⌘E) or via `fhub jobs register --kind mcp`.",
+                "No MCP Services registered yet.\nAdd one in Jobs Manager (⌘E) or via `tyhub jobs register --kind mcp`.",
                 CGRect::new(CGPoint::new(10.0, 12.0), CGSize::new(doc_w - 28.0, 48.0)),
                 NSFont::systemFontOfSize(11.0),
                 NSColor::colorWithCalibratedWhite_alpha(1.0, 0.48),
@@ -5551,7 +5801,7 @@ fn format_policy_diagnostic_line(diag: &PolicyDiagnostic) -> String {
 
 fn format_policy_diagnostics(report: &PolicyValidationReport) -> String {
     if report.diagnostics.is_empty() {
-        return "✓ No syntax or semantic issues.\n  Ready to apply · schema: ~/.config/feather-hub/gateway-policy.schema.json (Draft 2020-12)".to_string();
+        return "✓ No syntax or semantic issues.\n  Ready to apply · schema: ~/.config/tachyon-hub/gateway-policy.schema.json (Draft 2020-12)".to_string();
     }
     let mut lines = Vec::with_capacity(report.diagnostics.len());
     for d in report
@@ -5948,7 +6198,7 @@ fn reveal_file_in_finder(path: &Path) -> Result<(), String> {
 }
 
 fn format_profile_mcp_command(profile_name: &str) -> String {
-    format!("fhub --mcp --profile {}", profile_name.trim())
+    format!("tyhub --mcp --profile {}", profile_name.trim())
 }
 
 fn format_profile_scope_label(profile: Option<&AgentProfile>) -> String {
@@ -6517,10 +6767,10 @@ fn make_card_view(mtm: MainThreadMarker, frame: CGRect) -> Retained<McpFlippedVi
     let v = McpFlippedView::new(mtm, frame);
     v.setWantsLayer(true);
     if let Some(l) = v.layer() {
-        l.setCornerRadius(12.0);
+        l.setCornerRadius(tokens::RADIUS_CARD);
         l.setMasksToBounds(true);
-        let bg = NSColor::colorWithSRGBRed_green_blue_alpha(0.105, 0.118, 0.150, 0.94).CGColor();
-        let bd = NSColor::colorWithCalibratedWhite_alpha(1.0, 0.11).CGColor();
+        let bg = tokens::bg_card().CGColor();
+        let bd = tokens::border_hairline().CGColor();
         l.setBackgroundColor(Some(&bg));
         l.setBorderWidth(0.85);
         l.setBorderColor(Some(&bd));
@@ -6529,13 +6779,7 @@ fn make_card_view(mtm: MainThreadMarker, frame: CGRect) -> Retained<McpFlippedVi
 }
 
 fn make_divider(mtm: MainThreadMarker, frame: CGRect) -> Retained<NSView> {
-    let v = NSView::initWithFrame(mtm.alloc(), frame);
-    v.setWantsLayer(true);
-    if let Some(l) = v.layer() {
-        let bg = NSColor::colorWithCalibratedWhite_alpha(1.0, 0.09).CGColor();
-        l.setBackgroundColor(Some(&bg));
-    }
-    v
+    tachyon_ui::make_divider(mtm, frame)
 }
 
 fn make_label(
@@ -6545,15 +6789,7 @@ fn make_label(
     font: Retained<NSFont>,
     color: Retained<NSColor>,
 ) -> Retained<NSTextField> {
-    let l = NSTextField::initWithFrame(mtm.alloc(), frame);
-    l.setStringValue(&NSString::from_str(text));
-    l.setBezeled(false);
-    l.setDrawsBackground(false);
-    l.setEditable(false);
-    l.setSelectable(false);
-    l.setFont(Some(&font));
-    l.setTextColor(Some(&color));
-    l
+    tachyon_ui::make_label(mtm, text, frame, font, color)
 }
 
 fn make_single_line_label(
@@ -6778,8 +7014,8 @@ mod tests {
     #[test]
     fn format_test_feedback_prefixes_cleanly_without_duplication() {
         assert_eq!(
-            format_test_feedback(&Ok("FeatherHub v0.1.0 — Ready".to_string())),
-            ("✓ FeatherHub v0.1.0 — Ready".to_string(), true)
+            format_test_feedback(&Ok("TachyonHub v0.1.0 — Ready".to_string())),
+            ("✓ TachyonHub v0.1.0 — Ready".to_string(), true)
         );
         assert_eq!(
             format_test_feedback(&Ok("✓ Already prefixed".to_string())),
@@ -6921,11 +7157,11 @@ mod tests {
     fn gateway_profile_helpers_format_commands_scopes_and_preserve_allowlists() {
         assert_eq!(
             format_profile_mcp_command("claude-code"),
-            "fhub --mcp --profile claude-code"
+            "tyhub --mcp --profile claude-code"
         );
         assert_eq!(
             format_profile_mcp_command("codex"),
-            "fhub --mcp --profile codex"
+            "tyhub --mcp --profile codex"
         );
 
         let mut profiles = vec![AgentProfile {

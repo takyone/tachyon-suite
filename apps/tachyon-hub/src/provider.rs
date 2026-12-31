@@ -27,8 +27,9 @@ use crate::search_engine::{
 };
 use crate::window_mgr::{activate_app_window, AppWindowEntry};
 
-pub const PROVIDER_PROTOCOL_V1: &str = "featherhub.provider/v1";
-const LEGACY_PROVIDER_PROTOCOL_V1: &str = "feathercast.provider/v1";
+pub const PROVIDER_PROTOCOL_V1: &str = "tachyonhub.provider/v1";
+const LEGACY_FEATHERHUB_PROVIDER_PROTOCOL_V1: &str = "featherhub.provider/v1";
+const LEGACY_FEATHERCAST_PROVIDER_PROTOCOL_V1: &str = "feathercast.provider/v1";
 
 /// Maximum accepted JSON snapshot size per provider file (8 MiB, holds thousands of threads).
 pub const MAX_PROVIDER_FILE_BYTES: u64 = 8 * 1024 * 1024;
@@ -61,7 +62,7 @@ fn default_ttl_secs() -> u64 {
 }
 
 /// Directory containing push-based external provider JSON snapshots:
-/// `~/.config/feather-hub/providers`.
+/// `~/.config/tachyon-hub/providers`.
 pub fn providers_dir() -> PathBuf {
     config_dir().join("providers")
 }
@@ -527,7 +528,8 @@ pub fn parse_provider_snapshot_with_fallback_ts(
         serde_json::from_slice(bytes).map_err(|e| format!("Invalid provider JSON: {e}"))?;
 
     if snapshot.protocol != PROVIDER_PROTOCOL_V1
-        && snapshot.protocol != LEGACY_PROVIDER_PROTOCOL_V1
+        && snapshot.protocol != LEGACY_FEATHERHUB_PROVIDER_PROTOCOL_V1
+        && snapshot.protocol != LEGACY_FEATHERCAST_PROVIDER_PROTOCOL_V1
     {
         return Err(format!(
             "Unsupported provider protocol '{}' (expected '{}')",
@@ -811,7 +813,7 @@ pub fn summarize_provider_items(
     }
 }
 
-/// Load all valid external provider snapshots from `~/.config/feather-hub/providers/*.json`.
+/// Load all valid external provider snapshots from `~/.config/tachyon-hub/providers/*.json`.
 pub fn load_external_providers() -> LoadedProviders {
     load_providers_from_dir(&providers_dir(), now_unix())
 }
@@ -937,7 +939,7 @@ pub fn execute_activity_action(
         ActivityAction::Exec { cmd } => {
             if !crate::policy::authorize_exec_provider(provider_id, allowed_exec_providers) {
                 return Err(format!(
-                    "Exec action blocked for provider '{provider_id}'. Opt in by adding \"{provider_id}\" to \"allowed_exec_providers\" in ~/.config/feather-hub/config.json"
+                    "Exec action blocked for provider '{provider_id}'. Opt in by adding \"{provider_id}\" to \"allowed_exec_providers\" in ~/.config/tachyon-hub/config.json"
                 ));
             }
             if cmd.is_empty() || !is_valid_exec_program(&cmd[0]) {

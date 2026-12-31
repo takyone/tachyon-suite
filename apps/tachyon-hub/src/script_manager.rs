@@ -1,7 +1,7 @@
-//! FeatherHub Jobs & Services Manager Window.
+//! TachyonHub Jobs & Services Manager Window.
 //!
 //! Manages all unified job kinds (`Server`, `MCP`, `Cron`, `OneShot`) stored in
-//! `~/.config/feather-hub/jobs.json` with live process/port status, live log tailing,
+//! `~/.config/tachyon-hub/jobs.json` with live process/port status, live log tailing,
 //! loopback-only HTTP mini-Postman, and MCP `tools/list` + `tools/call` probing.
 
 use std::cell::{Cell, RefCell};
@@ -1755,7 +1755,7 @@ impl ScriptManagerController {
                 false,
             )
         };
-        window.setTitle(&NSString::from_str("FeatherHub — Jobs & Services Manager"));
+        window.setTitle(&NSString::from_str("TachyonHub — Jobs & Services Manager"));
         unsafe { window.setReleasedWhenClosed(false) };
         if let Some(dark) = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }) {
             window.setAppearance(Some(&dark));
@@ -2022,7 +2022,7 @@ impl ScriptManagerController {
             self,
             sel!(onOpenFolderClicked:),
         );
-        fld_btn.setToolTip(Some(&NSString::from_str("Open FeatherHub config folder (jobs.json)")));
+        fld_btn.setToolTip(Some(&NSString::from_str("Open TachyonHub config folder (jobs.json)")));
         sidebar.addSubview(&fld_btn);
 
         root.addSubview(&sidebar);
@@ -2201,7 +2201,7 @@ impl ScriptManagerController {
         // Empty state placeholder when 0 jobs exist
         let empty_lbl = make_lbl(
             mtm,
-            "No jobs registered yet.\nClick '+ New ▾' or register via fhub jobs register / MCP register_job.",
+            "No jobs registered yet.\nClick '+ New ▾' or register via tyhub jobs register / MCP register_job.",
             CGRect::new(CGPoint::new(RIGHT_X + 40.0, PANE_Y + 230.0), CGSize::new(RIGHT_W - 80.0, 56.0)),
             NSFont::systemFontOfSize(13.0),
             NSColor::colorWithCalibratedWhite_alpha(1.0, 0.45),
@@ -2363,7 +2363,7 @@ impl ScriptManagerController {
             CGRect::new(CGPoint::new(80.0, y), CGSize::new(RIGHT_W - 80.0, 24.0)),
         );
         desc_f.setPlaceholderString(Some(&NSString::from_str(
-            "Short subtitle shown in FeatherHub Launcher",
+            "Short subtitle shown in TachyonHub Launcher",
         )));
         decl.addSubview(&desc_f);
         *self.ivars().decl_desc_field.borrow_mut() = Some(desc_f);
@@ -2397,7 +2397,7 @@ impl ScriptManagerController {
 
         let srv_keep = make_checkbox(
             mtm,
-            "Keep alive on FeatherHub quit",
+            "Keep alive on TachyonHub quit",
             CGRect::new(CGPoint::new(14.0, 28.0), CGSize::new(260.0, 20.0)),
         );
         srv_card.addSubview(&srv_keep);
@@ -2498,21 +2498,21 @@ impl ScriptManagerController {
         mcp_gw_pop.addItemWithTitle(&NSString::from_str("Lazy (Search)"));
         mcp_gw_pop.addItemWithTitle(&NSString::from_str("Direct (Expand)"));
         mcp_gw_pop.setToolTip(Some(&NSString::from_str(
-            "Expose upstream MCP tools via FeatherHub Gateway (Off / Lazy search / Direct tools/list)",
+            "Expose upstream MCP tools via TachyonHub Gateway (Off / Lazy search / Direct tools/list)",
         )));
         mcp_card.addSubview(&mcp_gw_pop);
         *self.ivars().mcp_gateway_popup.borrow_mut() = Some(mcp_gw_pop);
 
         let mcp_standby = make_checkbox(mtm, "Standby (keep warm)", ml.standby_chk);
         mcp_standby.setToolTip(Some(&NSString::from_str(
-            "Keep a persistent warm MCP session pooled while FeatherHub is running",
+            "Keep a persistent warm MCP session pooled while TachyonHub is running",
         )));
         mcp_card.addSubview(&mcp_standby);
         *self.ivars().mcp_standby_chk.borrow_mut() = Some(mcp_standby);
 
         let mcp_keep = make_checkbox(mtm, "Keep alive on quit", ml.keepalive_chk);
         mcp_keep.setToolTip(Some(&NSString::from_str(
-            "Leave Loopback HTTP MCP server running when FeatherHub quits",
+            "Leave Loopback HTTP MCP server running when TachyonHub quits",
         )));
         mcp_card.addSubview(&mcp_keep);
         *self.ivars().mcp_keepalive_chk.borrow_mut() = Some(mcp_keep);
@@ -2672,7 +2672,7 @@ impl ScriptManagerController {
         }
         cron_card.addSubview(&make_lbl(
             mtm,
-            "Fields: minute(0-59) hour(0-23) dom(1-31) month(1-12) dow(0-7, Sun=0/7). Fires while FeatherHub is running.",
+            "Fields: minute(0-59) hour(0-23) dom(1-31) month(1-12) dow(0-7, Sun=0/7). Fires while TachyonHub is running.",
             CGRect::new(CGPoint::new(14.0, 7.0), CGSize::new(RIGHT_W - 28.0, 15.0)),
             NSFont::systemFontOfSize(10.0),
             NSColor::colorWithCalibratedWhite_alpha(1.0, 0.42),
@@ -2691,7 +2691,7 @@ impl ScriptManagerController {
         ));
         os_card.addSubview(&make_lbl(
             mtm,
-            "Runs on demand from FeatherHub Launcher (↩) or via 'Run Now'.\nType '<job title> arg1 arg2' in Launcher to pass positional arguments ($1, $2…).\nAll stdout/stderr output is recorded in the Logs tab.",
+            "Runs on demand from TachyonHub Launcher (↩) or via 'Run Now'.\nType '<job title> arg1 arg2' in Launcher to pass positional arguments ($1, $2…).\nAll stdout/stderr output is recorded in the Logs tab.",
             CGRect::new(CGPoint::new(14.0, 26.0), CGSize::new(RIGHT_W - 28.0, 56.0)),
             NSFont::systemFontOfSize(11.5),
             NSColor::colorWithCalibratedWhite_alpha(1.0, 0.58),
@@ -2730,7 +2730,7 @@ impl ScriptManagerController {
         let bar_y = PANE_H - 30.0;
         let path_lbl = make_lbl(
             mtm,
-            "~/.config/feather-hub/logs/…",
+            "~/.config/tachyon-hub/logs/…",
             CGRect::new(CGPoint::new(0.0, bar_y + 4.0), CGSize::new(RIGHT_W - 344.0, 16.0)),
             NSFont::monospacedSystemFontOfSize_weight(10.5, 0.0),
             NSColor::colorWithCalibratedWhite_alpha(1.0, 0.48),
@@ -3484,7 +3484,7 @@ impl ScriptManagerController {
             }
             if let Some(s) = self.ivars().header_status_lbl.borrow().as_ref() {
                 s.setStringValue(&NSString::from_str(
-                    "Click '+ New ▾' or register via fhub jobs register / MCP register_job",
+                    "Click '+ New ▾' or register via tyhub jobs register / MCP register_job",
                 ));
                 s.setTextColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.50)));
             }
@@ -4119,7 +4119,7 @@ impl ScriptManagerController {
             JobKind::Server => "npm run dev".to_string(),
             JobKind::Mcp => "npx -y @modelcontextprotocol/server-everything".to_string(),
             JobKind::Cron => "echo \"Cron tick at $(date)\"".to_string(),
-            JobKind::OneShot => "echo \"Hello from FeatherHub\"".to_string(),
+            JobKind::OneShot => "echo \"Hello from TachyonHub\"".to_string(),
         };
         match jobs::upsert_job(job) {
             Ok(_) => {

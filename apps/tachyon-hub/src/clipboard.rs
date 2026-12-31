@@ -150,10 +150,10 @@ fn hash_bytes(bytes: &[u8]) -> u64 {
     h.finish()
 }
 
-/// Custom pasteboard UTI marker attached to every FeatherHub-originated copy so `poll_pasteboard`
+/// Custom pasteboard UTI marker attached to every TachyonHub-originated copy so `poll_pasteboard`
 /// unconditionally skips our own writes (even if macOS Universal Clipboard / `pboard` bumps
 /// `changeCount` asynchronously or re-encodes PNG/TIFF representations).
-pub const INTERNAL_PASTEBOARD_MARKER: &str = "com.featherhub.internal.copy";
+pub const INTERNAL_PASTEBOARD_MARKER: &str = "dev.takyone.tachyon-hub.internal.copy";
 
 pub fn mark_pasteboard_internal(pb: &NSPasteboard) {
     let marker = NSString::from_str(INTERNAL_PASTEBOARD_MARKER);
@@ -163,10 +163,11 @@ pub fn mark_pasteboard_internal(pb: &NSPasteboard) {
 }
 
 /// Skip sensitive clipboard items from password managers (Proton Pass, 1Password, Keychain, etc.)
-/// as well as FeatherHub's own internal copies (`INTERNAL_PASTEBOARD_MARKER`).
+/// as well as TachyonHub's own internal copies (`INTERNAL_PASTEBOARD_MARKER`).
 fn pasteboard_is_concealed(pb: &NSPasteboard) -> bool {
     const SECRET_MARKERS: &[&str] = &[
         INTERNAL_PASTEBOARD_MARKER,
+        "com.featherhub.internal.copy",
         "com.feathercast.internal.copy",
         "org.nspasteboard.ConcealedType",
         "org.nspasteboard.TransientType",

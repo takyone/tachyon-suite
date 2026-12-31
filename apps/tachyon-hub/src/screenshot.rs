@@ -89,7 +89,7 @@ fn unique_temp_capture_path() -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    std::env::temp_dir().join(format!("featherhub_shot_{pid}_{seq}_{nanos}.png"))
+    std::env::temp_dir().join(format!("tachyonhub_shot_{pid}_{seq}_{nanos}.png"))
 }
 
 fn is_valid_png_signature(bytes: &[u8]) -> bool {
@@ -5055,7 +5055,7 @@ impl ScreenshotEditorController {
                 false,
             )
         };
-        window.setTitle(&NSString::from_str("FeatherHub — Screenshot Editor"));
+        window.setTitle(&NSString::from_str("TachyonHub — Screenshot Editor"));
         window.setMinSize(CGSize::new(MIN_WIN_W, MIN_WIN_H));
         window.setLevel(3); // NSFloatingWindowLevel: reliably surfaces over active apps & Full-Screen Spaces
         window.setHidesOnDeactivate(false);
@@ -6861,7 +6861,7 @@ mod tests {
                     width: w,
                     height: h,
                     capture_kind: "Copied".to_string(),
-                    source_app: "FeatherHub".to_string(),
+                    source_app: "TachyonHub".to_string(),
                     created_at_unix: 105,
                     pinned: false,
                     edited: false,

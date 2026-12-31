@@ -1,7 +1,7 @@
 //! Unified Jobs Registry, Process-Group Supervisor, Port Detector & In-App Cron Scheduler.
 //!
 //! Manages four unified declarative job kinds (`OneShot`, `Server`, `Mcp`, `Cron`) persisted
-//! atomically in `~/.config/feather-hub/jobs.json`.
+//! atomically in `~/.config/tachyon-hub/jobs.json`.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -22,7 +22,8 @@ use crate::config::{expand_tilde, job_logs_dir, jobs_store_path as config_jobs_s
 #[allow(dead_code)]
 pub const JOBS_STORE_VERSION: u32 = 1;
 #[allow(dead_code)]
-pub const JOB_SECRET_KEYCHAIN_SERVICE: &str = "com.featherhub.job-secret";
+pub const JOB_SECRET_KEYCHAIN_SERVICE: &str = "dev.takyone.tachyon-hub.job-secret";
+const LEGACY_JOB_SECRET_KEYCHAIN_SERVICE: &str = "com.featherhub.job-secret";
 const LOG_MAX_BYTES: u64 = 1_500_000;
 const LOG_KEEP_BYTES: usize = 512 * 1024;
 const STOP_GRACE_MS: u64 = 1_500;
@@ -652,7 +653,7 @@ impl JobDef {
 }
 
 // ============================================================================
-// Persistence (`~/.config/feather-hub/jobs.json`, versioned, atomic 0600)
+// Persistence (`~/.config/tachyon-hub/jobs.json`, versioned, atomic 0600)
 // ============================================================================
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -684,7 +685,7 @@ pub fn load_declarative_jobs_from(path: &Path) -> Vec<JobDef> {
     serde_json::from_str::<Vec<JobDef>>(&text).unwrap_or_default()
 }
 
-/// Load all declarative jobs from `~/.config/feather-hub/jobs.json`.
+/// Load all declarative jobs from `~/.config/tachyon-hub/jobs.json`.
 #[allow(dead_code)]
 pub fn load_all_jobs(_config: &FeatherHubConfig) -> Vec<JobDef> {
     load_declarative_jobs()
@@ -1587,10 +1588,29 @@ fn load_job_secret_in(job_id: &str, key: &str, keychain: Option<&Path>) -> Optio
         cmd.arg(kc);
     }
     let output = cmd.stdin(Stdio::null()).output().ok()?;
-    if !output.status.success() {
+    if output.status.success() {
+        let raw = String::from_utf8(output.stdout).ok()?;
+        let trimmed = raw.trim_end_matches(&['\r', '\n'][..]);
+        return Some(trimmed.to_string());
+    }
+    // Lossless fallback to legacy FeatherHub Keychain service so existing user secrets keep working.
+    let mut legacy_cmd = Command::new("/usr/bin/security");
+    legacy_cmd.args([
+        "find-generic-password",
+        "-s",
+        LEGACY_JOB_SECRET_KEYCHAIN_SERVICE,
+        "-a",
+        &account,
+        "-w",
+    ]);
+    if let Some(kc) = keychain {
+        legacy_cmd.arg(kc);
+    }
+    let legacy_out = legacy_cmd.stdin(Stdio::null()).output().ok()?;
+    if !legacy_out.status.success() {
         return None;
     }
-    let raw = String::from_utf8(output.stdout).ok()?;
+    let raw = String::from_utf8(legacy_out.stdout).ok()?;
     let trimmed = raw.trim_end_matches(&['\r', '\n'][..]);
     Some(trimmed.to_string())
 }
@@ -1626,7 +1646,7 @@ fn delete_job_secret_in(
     ))
 }
 
-/// Store or update a job secret in macOS Keychain under service `"com.featherhub.job-secret"`,
+/// Store or update a job secret in macOS Keychain under service `"dev.takyone.tachyon-hub.job-secret"`,
 /// account `"{job_id}:{key}"`. Uses `/usr/bin/security -i` over stdin with hex encoding so
 /// the secret value NEVER appears in `ps` command-line arguments.
 #[allow(dead_code)]
@@ -1634,13 +1654,13 @@ pub fn store_job_secret(job_id: &str, key: &str, value: &str) -> Result<(), Stri
     store_job_secret_in(job_id, key, value, None)
 }
 
-/// Load a job secret from macOS Keychain (`com.featherhub.job-secret`, account `"{job_id}:{key}"`).
+/// Load a job secret from macOS Keychain (`dev.takyone.tachyon-hub.job-secret`, with legacy fallback).
 #[allow(dead_code)]
 pub fn load_job_secret(job_id: &str, key: &str) -> Option<String> {
     load_job_secret_in(job_id, key, None)
 }
 
-/// Delete a job secret from macOS Keychain (`com.featherhub.job-secret`, account `"{job_id}:{key}"`).
+/// Delete a job secret from macOS Keychain (`dev.takyone.tachyon-hub.job-secret`, account `"{job_id}:{key}"`).
 #[allow(dead_code)]
 pub fn delete_job_secret(job_id: &str, key: &str) -> Result<(), String> {
     delete_job_secret_in(job_id, key, None)
@@ -1710,7 +1730,7 @@ pub fn build_job_command_with_env(
     let mut cmd = Command::new("/bin/zsh");
     cmd.arg("-lc").arg(raw_cmd);
     if !extra_args.is_empty() {
-        cmd.arg("featherhub-job");
+        cmd.arg("tachyonhub-job");
         cmd.args(extra_args);
     }
 
@@ -1870,7 +1890,7 @@ impl JobSupervisor {
         let log_dir_cl = self.log_dir.clone();
         let log_path_cl = log_path;
         let _ = thread::Builder::new()
-            .name(format!("featherhub-job-wait-{pid}"))
+            .name(format!("tachyonhub-job-wait-{pid}"))
             .spawn(move || {
                 let exit_code = match child.wait() {
                     Ok(st) => st

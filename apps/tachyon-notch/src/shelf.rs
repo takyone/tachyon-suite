@@ -1,10 +1,9 @@
 use std::cell::{Cell, RefCell};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::ProtocolObject;
-use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSColor, NSDragOperation, NSDraggingItem, NSDraggingSession, NSDraggingSource, NSEvent, NSFont,
     NSImageScaling, NSImageView, NSPasteboardWriting, NSSharingService,
@@ -15,6 +14,11 @@ use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSString, NSURL};
 use objc2_quartz_core::CATransaction;
 use serde::{Deserialize, Serialize};
+use tachyon_core::fs_safe::{read_regular_file_capped, write_private_file_atomic};
+use tachyon_core::paths::{TachyonApp, ensure_app_support_migrated};
+use tachyon_ui::{make_label, tokens};
+
+use crate::i18n::NotchMsg;
 
 const MAX_SHELF_ITEMS: usize = 20;
 
@@ -38,39 +42,35 @@ impl ShelfItem {
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct ShelfStore {
     pub items: Vec<ShelfItem>,
+    #[serde(skip)]
+    #[cfg(test)]
+    dry_run: bool,
 }
 
 impl ShelfStore {
-    fn store_path() -> Option<PathBuf> {
-        let home = std::env::var_os("HOME")?;
-        Some(
-            PathBuf::from(home)
-                .join("Library")
-                .join("Application Support")
-                .join("FeatherNotch")
-                .join("shelf.json"),
-        )
+    fn store_path() -> PathBuf {
+        ensure_app_support_migrated(TachyonApp::Notch).join("shelf.json")
     }
 
     pub fn load() -> Self {
-        let Some(p) = Self::store_path() else {
+        let p = Self::store_path();
+        let Ok(raw) = read_regular_file_capped(&p, 512 * 1024) else {
             return Self::default();
         };
-        let Ok(raw) = fs::read_to_string(p) else {
-            return Self::default();
-        };
-        let mut store: Self = serde_json::from_str(&raw).unwrap_or_default();
+        let mut store: Self = serde_json::from_slice(&raw).unwrap_or_default();
         store.items.retain(|it| it.path.exists());
         store
     }
 
     pub fn save(&self) {
-        let Some(p) = Self::store_path() else { return };
-        if let Some(parent) = p.parent() {
-            let _ = fs::create_dir_all(parent);
+        #[cfg(test)]
+        if self.dry_run {
+            return;
         }
-        if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(p, json);
+        let p = Self::store_path();
+        if let Ok(mut json) = serde_json::to_string_pretty(self) {
+            json.push('\n');
+            let _ = write_private_file_atomic(&p, json.as_bytes());
         }
     }
 
@@ -159,7 +159,7 @@ pub fn reveal_in_finder(path: &Path) {
     NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&arr);
 }
 
-/// Interactive file card inside FeatherNotch's Shelf:
+/// Interactive file card inside TachyonNotch's Shelf:
 /// - Click to reveal in Finder
 /// - Drag OUT into any app (Mail, Slack, Finder, Browser) via native `NSDraggingSession`
 /// - Click top-right `×` badge (or right-click) to remove from Shelf
@@ -299,12 +299,13 @@ impl ShelfFileTile {
         let tile: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         tile.setWantsLayer(true);
         tile.setToolTip(Some(&NSString::from_str(&format!(
-            "{}\nDrag out to drop anywhere • Click to reveal • Right-click to remove",
-            item.name
+            "{}\n{}",
+            item.name,
+            NotchMsg::ShelfTileTooltipHint.t()
         ))));
 
         if let Some(layer) = tile.layer() {
-            layer.setCornerRadius(10.0);
+            layer.setCornerRadius(tokens::RADIUS_PILL);
             layer.setMasksToBounds(true);
             let bg = NSColor::colorWithCalibratedWhite_alpha(1.0, 0.06).CGColor();
             layer.setBackgroundColor(Some(&bg));
@@ -323,36 +324,32 @@ impl ShelfFileTile {
         icon_view.setImage(Some(&icon));
         tile.addSubview(&icon_view);
 
-        let name_lbl = NSTextField::initWithFrame(
-            mtm.alloc(),
-            CGRect::new(CGPoint::new(4.0, 6.0), CGSize::new(frame.size.width - 8.0, 15.0)),
+        let name_lbl = make_label(
+            mtm,
+            &truncate_name(&item.name, 10),
+            CGRect::new(
+                CGPoint::new(4.0, 6.0),
+                CGSize::new(frame.size.width - 8.0, 15.0),
+            ),
+            NSFont::systemFontOfSize(9.5),
+            tokens::text_secondary(),
         );
-        name_lbl.setStringValue(&NSString::from_str(&truncate_name(&item.name, 10)));
-        name_lbl.setBezeled(false);
-        name_lbl.setDrawsBackground(false);
-        name_lbl.setEditable(false);
-        name_lbl.setSelectable(false);
         name_lbl.setAlignment(NSTextAlignment::Center);
-        name_lbl.setFont(Some(&NSFont::systemFontOfSize(9.5)));
-        name_lbl.setTextColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.80)));
+        name_lbl.setUsesSingleLineMode(true);
         tile.addSubview(&name_lbl);
 
         // Subtle hover `×` badge in top-right corner
-        let badge = NSTextField::initWithFrame(
-            mtm.alloc(),
+        let badge = make_label(
+            mtm,
+            "×",
             CGRect::new(
                 CGPoint::new(frame.size.width - 17.0, frame.size.height - 17.0),
                 CGSize::new(14.0, 14.0),
             ),
+            NSFont::systemFontOfSize_weight(10.5, 0.3),
+            tokens::text_secondary(),
         );
-        badge.setStringValue(&NSString::from_str("×"));
-        badge.setBezeled(false);
-        badge.setDrawsBackground(false);
-        badge.setEditable(false);
-        badge.setSelectable(false);
         badge.setAlignment(NSTextAlignment::Center);
-        badge.setFont(Some(&NSFont::systemFontOfSize_weight(10.5, 0.3)));
-        badge.setTextColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.75)));
         badge.setHidden(true);
         tile.addSubview(&badge);
         *tile.ivars().close_badge.borrow_mut() = Some(badge);
@@ -422,7 +419,10 @@ mod tests {
 
     #[test]
     fn shelf_store_dedup_and_remove() {
-        let mut store = ShelfStore::default();
+        let mut store = ShelfStore {
+            items: Vec::new(),
+            dry_run: true,
+        };
         let p1 = PathBuf::from("/System/Library");
         let p2 = PathBuf::from("/Applications");
         assert!(store.add_paths(&[p1.clone(), p2.clone()]));

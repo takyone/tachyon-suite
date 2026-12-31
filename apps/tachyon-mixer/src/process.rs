@@ -2,6 +2,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
+use tachyon_core::process_names::{
+    clean_browser_helper_display_name, is_tachyon_or_legacy_bundle_id,
+};
 
 use crate::coreaudio::{self, AudioObjectID};
 
@@ -108,23 +111,18 @@ pub fn outermost_app_bundle_path(exec_path: &str) -> Option<String> {
     Some(exec_path[..idx + 4].to_string())
 }
 
-/// Strip known WebKit helper suffixes (English & Japanese) to recover the host app display name.
-pub fn strip_webkit_suffix(name: &str) -> Option<&str> {
-    const SUFFIXES: &[&str] = &[
-        " Graphics and Media",
-        " グラフィックスとメディア",
-        " Web Content",
-        "のウェブコンテンツ",
-        " Networking",
-        " ネットワーク",
-        " Media",
-    ];
-    for suffix in SUFFIXES {
-        if let Some(prefix) = name.strip_suffix(suffix) {
-            let trimmed = prefix.trim();
-            if !trimmed.is_empty() {
-                return Some(trimmed);
-            }
+/// Strip known WebKit helper suffixes (English & Japanese) via `tachyon-core`
+/// to recover the host app display name.
+pub fn strip_webkit_suffix(name: &str) -> Option<String> {
+    let trimmed = name.trim();
+    let cleaned = clean_browser_helper_display_name(trimmed);
+    if !cleaned.is_empty() && cleaned != trimmed {
+        return Some(cleaned);
+    }
+    if let Some(prefix) = trimmed.strip_suffix(" Media") {
+        let candidate = prefix.trim();
+        if !candidate.is_empty() {
+            return Some(candidate.to_string());
         }
     }
     None
@@ -133,12 +131,12 @@ pub fn strip_webkit_suffix(name: &str) -> Option<&str> {
 /// Extract parenthesized host app name such as `ShareSheetUI（TheBoringNotch）` or `AutoFill (Safari)`.
 pub fn extract_parenthesized_host(name: &str) -> Option<&str> {
     for (open, close) in [('（', '）'), ('(', ')')] {
-        if let Some(rest) = name.strip_suffix(close) {
-            if let Some(start) = rest.rfind(open) {
-                let inner = rest[start + open.len_utf8()..].trim();
-                if !inner.is_empty() {
-                    return Some(inner);
-                }
+        if let Some(rest) = name.strip_suffix(close)
+            && let Some(start) = rest.rfind(open)
+        {
+            let inner = rest[start + open.len_utf8()..].trim();
+            if !inner.is_empty() {
+                return Some(inner);
             }
         }
     }
@@ -178,7 +176,7 @@ fn resolve_webkit_host_app(
     };
 
     // 1. Exact localizedName match after stripping known WebKit helper suffixes.
-    if let Some(candidate) = stripped {
+    if let Some(ref candidate) = stripped {
         if let Some(host) = find_exact(candidate) {
             return Some((
                 host.bundle_id.clone(),
@@ -188,15 +186,15 @@ fn resolve_webkit_host_app(
             ));
         }
         // 2. Parenthesized host inside e.g. `ShareSheetUI（TheBoringNotch）`.
-        if let Some(inner) = extract_parenthesized_host(candidate) {
-            if let Some(host) = find_exact(inner) {
-                return Some((
-                    host.bundle_id.clone(),
-                    host.localized_name.clone(),
-                    host.pid,
-                    true,
-                ));
-            }
+        if let Some(inner) = extract_parenthesized_host(candidate)
+            && let Some(host) = find_exact(inner)
+        {
+            return Some((
+                host.bundle_id.clone(),
+                host.localized_name.clone(),
+                host.pid,
+                true,
+            ));
         }
     }
 
@@ -226,18 +224,17 @@ fn resolve_webkit_host_app(
         }
 
         // 4. Explicit Safari fallback if helper name starts with "Safari"
-        if helper_name.starts_with("Safari") {
-            if let Some(safari) = running_apps
+        if helper_name.starts_with("Safari")
+            && let Some(safari) = running_apps
                 .iter()
                 .find(|a| a.bundle_id == "com.apple.Safari")
-            {
-                return Some((
-                    safari.bundle_id.clone(),
-                    safari.localized_name.clone(),
-                    safari.pid,
-                    true,
-                ));
-            }
+        {
+            return Some((
+                safari.bundle_id.clone(),
+                safari.localized_name.clone(),
+                safari.pid,
+                true,
+            ));
         }
     }
 
@@ -267,27 +264,25 @@ fn resolve_owner_app(
     running_apps: &[RunningAppInfo],
 ) -> (String, String, i32, bool) {
     // 1. Check executable path for an enclosing `.app` bundle (handles XPC services whose ppid == 1).
-    if let Some(exec_path) = process_path(pid) {
-        if let Some(app_bundle_path) = outermost_app_bundle_path(&exec_path) {
-            if let Some(owner) = running_app_for_bundle_path(&app_bundle_path, running_apps) {
-                return (
-                    owner.bundle_id.clone(),
-                    owner.localized_name.clone(),
-                    owner.pid,
-                    true,
-                );
-            }
-        }
+    if let Some(exec_path) = process_path(pid)
+        && let Some(app_bundle_path) = outermost_app_bundle_path(&exec_path)
+        && let Some(owner) = running_app_for_bundle_path(&app_bundle_path, running_apps)
+    {
+        return (
+            owner.bundle_id.clone(),
+            owner.localized_name.clone(),
+            owner.pid,
+            true,
+        );
     }
 
     // 2. Map WebKit XPC processes (`Safari Graphics and Media`, `AI Studio Graphics and Media`, etc.)
     //    back to their owning app even though their executable lives inside WebKit.framework and ppid == 1.
-    if let Some(direct) = running_apps.iter().find(|a| a.pid == pid) {
-        if let Some(host) =
+    if let Some(direct) = running_apps.iter().find(|a| a.pid == pid)
+        && let Some(host) =
             resolve_webkit_host_app(&direct.localized_name, &direct.bundle_id, running_apps)
-        {
-            return host;
-        }
+    {
+        return host;
     }
 
     // 3. Walk up the parent process chain looking for a Regular GUI app or WebKit host.
@@ -365,12 +360,7 @@ pub fn short_name_from_bundle(bundle_id: &str) -> String {
 }
 
 fn is_ignored_utility_bundle(bundle_id: &str) -> bool {
-    matches!(
-        bundle_id,
-        "com.takyone.feather-mixer"
-            | "com.takyone.feather-bar"
-            | "com.takyone.feather-notch"
-    )
+    is_tachyon_or_legacy_bundle_id(bundle_id)
 }
 
 /// Discover all audio-capable apps from Core Audio and group helper/XPC subprocesses under their parent app.

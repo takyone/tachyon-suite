@@ -5,6 +5,7 @@ use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThr
 use objc2_app_kit::{NSBezierPath, NSColor, NSView};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSObjectProtocol, NSTimer};
+use tachyon_ui::tokens;
 
 /// Ultra-light 4-bar audio equalizer for the right wing of the notch.
 /// Runs a low-frequency 12 fps timer ONLY while `animating == true`; completely stops (0% CPU) otherwise.
@@ -85,7 +86,7 @@ impl AudioVisualizerView {
         let this = mtm.alloc::<Self>().set_ivars(VisualizerIvars {
             animating: Cell::new(false),
             phase: Cell::new(0.0),
-            accent: Cell::new((0.36, 0.88, 0.82)),
+            accent: Cell::new(tokens::RGB_ACCENT_TEAL),
             timer: RefCell::new(None),
         });
         unsafe { msg_send![super(this), initWithFrame: frame] }

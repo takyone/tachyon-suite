@@ -9,13 +9,15 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{msg_send, ClassType};
 use objc2_app_kit::{NSRunningApplication, NSWorkspace};
-use objc2_core_foundation::{
-    CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CGPoint, CGSize,
-};
+use objc2_core_foundation::{CFArray, CFRetained, CFString, CGPoint, CGSize};
 use objc2_foundation::{
     NSData, NSDictionary, NSPropertyListFormat, NSPropertyListMutabilityOptions,
     NSPropertyListSerialization, NSString,
 };
+
+use tachyon_core::paths::TachyonApp;
+use tachyon_core::tcc::{self, PrivacyPane};
+use tachyon_policy::{is_critical_system_process, validate_safe_url};
 
 use crate::native_hider::{diag_log, AppIdentity, AppLocation, TrackedRecord};
 
@@ -29,8 +31,6 @@ const K_AX_VALUE_CGSIZE_TYPE: AXValueType = 2;
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
-    fn AXIsProcessTrusted() -> bool;
-    fn AXIsProcessTrustedWithOptions(options: *const CFDictionary) -> bool;
     fn AXUIElementCreateApplication(pid: i32) -> AXUIElementRef;
     fn AXUIElementGetPid(element: AXUIElementRef, pid: *mut i32) -> AXError;
     fn AXUIElementSetMessagingTimeout(element: AXUIElementRef, timeout_in_seconds: f32) -> AXError;
@@ -55,16 +55,6 @@ unsafe extern "C" {
     fn CFRelease(cf: *const c_void);
     fn CFArrayGetCount(the_array: *const CFArray) -> isize;
     fn CFArrayGetValueAtIndex(the_array: *const CFArray, idx: isize) -> *const c_void;
-    fn CFDictionaryCreate(
-        allocator: *const c_void,
-        keys: *const *const c_void,
-        values: *const *const c_void,
-        num_values: isize,
-        key_callbacks: *const c_void,
-        value_callbacks: *const c_void,
-    ) -> *const CFDictionary;
-    static kCFTypeDictionaryKeyCallBacks: c_void;
-    static kCFTypeDictionaryValueCallBacks: c_void;
 }
 
 pub struct AxRef(*const c_void);
@@ -117,7 +107,7 @@ pub struct RunningAppSnapshot {
     pub my_pid: i32,
 }
 
-/// An app currently hidden (shown inside FeatherBar's floating bar).
+/// An app currently hidden (shown inside TachyonBar's floating bar).
 #[derive(Debug, Clone)]
 pub struct HiddenAppItem {
     pub identity: AppIdentity,
@@ -157,7 +147,7 @@ pub struct ManageableAppItem {
 pub enum LiveHitResult {
     /// Definitely hit a hideable third-party app directly under the cursor.
     Hideable(VisibleTopItem),
-    /// Definitely hit FeatherBar itself or an Apple system menu bar item (`com.apple.*`).
+    /// Definitely hit TachyonBar itself or an Apple system menu bar item (`com.apple.*`).
     SystemOrSelf,
     /// Could not resolve an owning PID directly (e.g. `MenuBarAgent` container or timeout) -> fall back to cache.
     Indeterminate,
@@ -311,7 +301,7 @@ pub fn resolve_hidden_apps(
         // (e.g. real `adhocBinary` isAllowed=true alongside a leftover bogus bundle record isAllowed=false).
         let mut still_allowed_canon: HashSet<String> = HashSet::new();
         for rec in records {
-            if rec.is_allowed && !rec.is_only_feather_bar_self() {
+            if rec.is_allowed && !rec.is_only_tachyon_bar_self() {
                 if let Some(item) = match_running_processes_for_record(rec, snapshot) {
                     still_allowed_canon.insert(item.identity.canonical_id());
                 }
@@ -319,7 +309,7 @@ pub fn resolve_hidden_apps(
         }
 
         for rec in records {
-            if rec.is_allowed || rec.is_only_feather_bar_self() {
+            if rec.is_allowed || rec.is_only_tachyon_bar_self() {
                 continue;
             }
             if let Some(item) = match_running_processes_for_record(rec, snapshot) {
@@ -353,7 +343,7 @@ pub fn resolve_hidden_apps(
         // Fallback if plist couldn't be read
         for proc_info in snapshot.by_pid.values() {
             if proc_info.pid == snapshot.my_pid
-                || !is_hideable_identity(&proc_info.identity)
+                || !is_hideable_process(proc_info)
                 || proc_info.is_helper_or_xpc
             {
                 continue;
@@ -386,7 +376,7 @@ pub fn resolve_manageable_apps(
     let mut by_canonical: HashMap<String, ManageableAppItem> = HashMap::new();
 
     for rec in records {
-        if rec.is_only_feather_bar_self() {
+        if rec.is_only_tachyon_bar_self() {
             continue;
         }
         let Some(matched) = match_running_processes_for_record(rec, snapshot) else {
@@ -451,7 +441,7 @@ fn match_running_processes_for_record(
     snapshot: &RunningAppSnapshot,
 ) -> Option<HiddenAppItem> {
     if let AppLocation::Bundle(ref b) = rec.key {
-        if b.starts_with("com.apple.") || b == "com.takyone.feather-bar" {
+        if b.starts_with("com.apple.") || b == TachyonApp::Bar.bundle_id() {
             return None;
         }
     }
@@ -462,7 +452,7 @@ fn match_running_processes_for_record(
     for proc_info in snapshot.by_pid.values() {
         if proc_info.pid == snapshot.my_pid
             || proc_info.is_helper_or_xpc
-            || !is_hideable_identity(&proc_info.identity)
+            || !is_hideable_process(proc_info)
         {
             continue;
         }
@@ -544,32 +534,14 @@ fn match_running_processes_for_record(
 }
 
 pub fn is_accessibility_trusted() -> bool {
-    unsafe { AXIsProcessTrusted() }
+    tcc::is_accessibility_trusted()
 }
 
 pub fn prompt_accessibility_permission() {
-    unsafe {
-        let key = CFString::from_str("AXTrustedCheckOptionPrompt");
-        let val = CFBoolean::new(true);
-        let keys = [CFRetained::as_ptr(&key).as_ptr() as *const c_void];
-        let vals = [val as *const CFBoolean as *const c_void];
-        let dict = CFDictionaryCreate(
-            ptr::null(),
-            keys.as_ptr(),
-            vals.as_ptr(),
-            1,
-            &kCFTypeDictionaryKeyCallBacks,
-            &kCFTypeDictionaryValueCallBacks,
-        );
-        if !dict.is_null() {
-            let _ = AXIsProcessTrustedWithOptions(dict);
-            CFRelease(dict as *const c_void);
-        }
-    }
-    if let Some(url) = objc2_foundation::NSURL::URLWithString(&NSString::from_str(
-        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-    )) {
-        NSWorkspace::sharedWorkspace().openURL(&url);
+    let _ = tcc::prompt_accessibility();
+    let settings_url = PrivacyPane::Accessibility.settings_url();
+    if validate_safe_url(settings_url).is_ok() {
+        let _ = tcc::open_privacy_pane(PrivacyPane::Accessibility);
     }
 }
 
@@ -690,7 +662,7 @@ pub fn hit_test_top_bar_item_at(
     let Some(proc_info) = snapshot.by_pid.get(&owner_pid) else {
         return LiveHitResult::Indeterminate;
     };
-    if !is_hideable_identity(&proc_info.identity) {
+    if !is_hideable_process(proc_info) {
         return LiveHitResult::SystemOrSelf;
     }
 
@@ -773,7 +745,7 @@ pub fn discover_visible_top_bar_items_from_snapshot(
                         let Some(proc_info) = snapshot.by_pid.get(&owner_pid) else {
                             continue;
                         };
-                        if !is_hideable_identity(&proc_info.identity) {
+                        if !is_hideable_process(proc_info) {
                             continue;
                         }
                         if seen_keys.insert((owner_pid, pos.x.round() as i32)) {
@@ -799,7 +771,7 @@ pub fn discover_visible_top_bar_items_from_snapshot(
         for proc_info in snapshot.by_pid.values() {
             if proc_info.pid == snapshot.my_pid
                 || proc_info.is_helper_or_xpc
-                || !is_hideable_identity(&proc_info.identity)
+                || !is_hideable_process(proc_info)
             {
                 continue;
             }
@@ -920,12 +892,20 @@ pub fn activate_app(pid: i32) {
     }
 }
 
+fn is_hideable_process(proc_info: &RunningProcessInfo) -> bool {
+    if is_critical_system_process(&proc_info.app_name) {
+        return false;
+    }
+    is_hideable_identity(&proc_info.identity)
+}
+
 fn is_hideable_identity(id: &AppIdentity) -> bool {
-    if id.bundle_id == "com.takyone.feather-bar" || id.bundle_id.starts_with("com.apple.") {
+    let self_bid = TachyonApp::Bar.bundle_id();
+    if id.bundle_id == self_bid || id.bundle_id.starts_with("com.apple.") {
         return false;
     }
     if let Some(ref parent) = id.parent_bundle_id {
-        if parent == "com.takyone.feather-bar" || parent.starts_with("com.apple.") {
+        if parent == self_bid || parent.starts_with("com.apple.") {
             return false;
         }
     }

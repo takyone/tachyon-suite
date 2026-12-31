@@ -3,16 +3,19 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::{Mutex, OnceLock};
 
-use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
-use objc2::{msg_send, ClassType, MainThreadMarker};
+use objc2::MainThreadMarker;
 use objc2_app_kit::{
     NSApplicationActivationOptions, NSApplicationActivationPolicy, NSRunningApplication, NSScreen,
     NSWorkspace,
 };
 use objc2_core_foundation::{CFString, CGPoint, CGRect, CGSize};
-use objc2_foundation::{NSDictionary, NSNumber, NSString};
 use serde::{Deserialize, Serialize};
+pub use tachyon_core::tcc::{
+    PrivacyPane, is_accessibility_trusted, is_screen_recording_granted, open_privacy_pane,
+    request_screen_recording,
+};
+
+use crate::i18n::HubMsg;
 
 type AXUIElementRef = *mut c_void;
 type CFTypeRef = *const c_void;
@@ -24,8 +27,6 @@ const K_AX_VALUE_CG_SIZE_TYPE: u32 = 2;
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
-    fn AXIsProcessTrusted() -> bool;
-    fn AXIsProcessTrustedWithOptions(options: CFTypeRef) -> bool;
     fn AXUIElementCreateApplication(pid: i32) -> AXUIElementRef;
     fn AXUIElementCopyAttributeValue(
         element: AXUIElementRef,
@@ -57,32 +58,9 @@ unsafe extern "C" {
     fn CFArrayGetValueAtIndex(the_array: CFArrayRef, idx: isize) -> CFTypeRef;
 }
 
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGPreflightScreenCaptureAccess() -> bool;
-}
-
-pub fn is_accessibility_trusted() -> bool {
-    unsafe { AXIsProcessTrusted() }
-}
-
-/// Non-intrusive check for macOS Screen Recording permission (does not trigger a prompt).
-pub fn is_screen_recording_granted() -> bool {
-    unsafe { CGPreflightScreenCaptureAccess() }
-}
-
-/// Ask macOS to display the official Accessibility permission prompt for FeatherHub.
+/// Ask macOS to display the official Accessibility permission prompt for TachyonHub.
 pub fn prompt_accessibility_permission() -> bool {
-    let key = NSString::from_str("AXTrustedCheckOptionPrompt");
-    let val = NSNumber::new_bool(true);
-    let dict: Retained<NSDictionary<NSString, AnyObject>> = unsafe {
-        msg_send![
-            NSDictionary::<NSString, AnyObject>::class(),
-            dictionaryWithObject: &*val,
-            forKey: &*key
-        ]
-    };
-    unsafe { AXIsProcessTrustedWithOptions(Retained::as_ptr(&dict) as CFTypeRef) }
+    tachyon_core::tcc::prompt_accessibility()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,9 +90,15 @@ pub struct WindowSnapCommand {
     pub action: SnapAction,
     pub id: &'static str,
     pub title: &'static str,
-    pub subtitle: &'static str,
+    pub subtitle_msg: HubMsg,
     pub shortcut: &'static str,
     pub keywords: &'static str,
+}
+
+impl WindowSnapCommand {
+    pub fn subtitle(&self) -> &'static str {
+        self.subtitle_msg.t()
+    }
 }
 
 pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
@@ -123,7 +107,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::LeftHalf,
             id: "win:left",
             title: "Window: Left Half",
-            subtitle: "画面の左半分に配置（連打で 50% → 67% → 33%）",
+            subtitle_msg: HubMsg::SnapLeftHalfSub,
             shortcut: "⌃⌥←",
             keywords: "window snap tile left half hidari ひだり 左半分 分割 整列",
         },
@@ -131,7 +115,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::RightHalf,
             id: "win:right",
             title: "Window: Right Half",
-            subtitle: "画面の右半分に配置（連打で 50% → 67% → 33%）",
+            subtitle_msg: HubMsg::SnapRightHalfSub,
             shortcut: "⌃⌥→",
             keywords: "window snap tile right half migi みぎ 右半分 分割 整列",
         },
@@ -139,7 +123,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::Maximize,
             id: "win:max",
             title: "Window: Maximize (No Fullscreen)",
-            subtitle: "フルスクリーンにせずデスクトップ最大サイズに拡大",
+            subtitle_msg: HubMsg::SnapMaximizeSub,
             shortcut: "⌃⌥↩",
             keywords: "window maximize full max zoom saidaika さいだいか 最大化 拡大 フルスクリーンなし 整列",
         },
@@ -147,7 +131,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::TopHalf,
             id: "win:top",
             title: "Window: Top Half",
-            subtitle: "画面の上半分に配置",
+            subtitle_msg: HubMsg::SnapTopHalfSub,
             shortcut: "⌃⌥↑",
             keywords: "window snap top half ue うえ 上半分 整列",
         },
@@ -155,7 +139,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::BottomHalf,
             id: "win:bottom",
             title: "Window: Bottom Half",
-            subtitle: "画面の下半分に配置",
+            subtitle_msg: HubMsg::SnapBottomHalfSub,
             shortcut: "⌃⌥↓",
             keywords: "window snap bottom half shita した 下半分 整列",
         },
@@ -163,7 +147,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::Center,
             id: "win:center",
             title: "Window: Center",
-            subtitle: "画面中央に見やすいサイズで配置",
+            subtitle_msg: HubMsg::SnapCenterSub,
             shortcut: "⌃⌥C",
             keywords: "window center middle chuuou ちゅうおう 中央 整列",
         },
@@ -171,7 +155,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::Restore,
             id: "win:restore",
             title: "Window: Restore Previous Size",
-            subtitle: "直前のウィンドウ位置・サイズに戻す",
+            subtitle_msg: HubMsg::SnapRestoreSub,
             shortcut: "⌃⌥⌫",
             keywords: "window restore undo back modosu もどす 元に戻す 整列",
         },
@@ -179,7 +163,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::TopLeft,
             id: "win:top-left",
             title: "Window: Top Left Quarter",
-            subtitle: "画面の左上 1/4 に配置",
+            subtitle_msg: HubMsg::SnapTopLeftSub,
             shortcut: "⌃⌥U",
             keywords: "window quarter top left hidariue ひだりうえ 左上 4分割 整列",
         },
@@ -187,7 +171,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::TopRight,
             id: "win:top-right",
             title: "Window: Top Right Quarter",
-            subtitle: "画面の右上 1/4 に配置",
+            subtitle_msg: HubMsg::SnapTopRightSub,
             shortcut: "⌃⌥I",
             keywords: "window quarter top right migiue みぎうえ 右上 4分割 整列",
         },
@@ -195,7 +179,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::BottomLeft,
             id: "win:bottom-left",
             title: "Window: Bottom Left Quarter",
-            subtitle: "画面の左下 1/4 に配置",
+            subtitle_msg: HubMsg::SnapBottomLeftSub,
             shortcut: "⌃⌥J",
             keywords: "window quarter bottom left hidarishita ひだりした 左下 4分割 整列",
         },
@@ -203,7 +187,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::BottomRight,
             id: "win:bottom-right",
             title: "Window: Bottom Right Quarter",
-            subtitle: "画面の右下 1/4 に配置",
+            subtitle_msg: HubMsg::SnapBottomRightSub,
             shortcut: "⌃⌥K",
             keywords: "window quarter bottom right migishita みぎした 右下 4分割 整列",
         },
@@ -211,7 +195,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::LeftTwoThirds,
             id: "win:left-two-thirds",
             title: "Window: Left Two-Thirds",
-            subtitle: "画面の左 2/3 に配置",
+            subtitle_msg: HubMsg::SnapLeftTwoThirdsSub,
             shortcut: "",
             keywords: "window left two thirds 2/3 67 左 3分割 整列",
         },
@@ -219,7 +203,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::RightTwoThirds,
             id: "win:right-two-thirds",
             title: "Window: Right Two-Thirds",
-            subtitle: "画面の右 2/3 に配置",
+            subtitle_msg: HubMsg::SnapRightTwoThirdsSub,
             shortcut: "",
             keywords: "window right two thirds 2/3 67 右 3分割 整列",
         },
@@ -227,7 +211,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::LeftThird,
             id: "win:left-third",
             title: "Window: Left Third",
-            subtitle: "画面の左 1/3 に配置",
+            subtitle_msg: HubMsg::SnapLeftThirdSub,
             shortcut: "",
             keywords: "window left third 1/3 33 左 3分割 整列",
         },
@@ -235,7 +219,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::CenterThird,
             id: "win:center-third",
             title: "Window: Center Third",
-            subtitle: "画面の中央 1/3 に配置",
+            subtitle_msg: HubMsg::SnapCenterThirdSub,
             shortcut: "",
             keywords: "window center third 1/3 33 中央 3分割 整列",
         },
@@ -243,7 +227,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::RightThird,
             id: "win:right-third",
             title: "Window: Right Third",
-            subtitle: "画面の右 1/3 に配置",
+            subtitle_msg: HubMsg::SnapRightThirdSub,
             shortcut: "",
             keywords: "window right third 1/3 33 右 3分割 整列",
         },
@@ -251,7 +235,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::NextDisplay,
             id: "win:next-display",
             title: "Window: Move to Next Display",
-            subtitle: "次のディスプレイへ移動",
+            subtitle_msg: HubMsg::SnapNextDisplaySub,
             shortcut: "⌃⌥⌘→",
             keywords: "window display monitor screen next move モニター ディスプレイ 移動",
         },
@@ -259,7 +243,7 @@ pub fn all_snap_commands() -> &'static [WindowSnapCommand] {
             action: SnapAction::PrevDisplay,
             id: "win:prev-display",
             title: "Window: Move to Previous Display",
-            subtitle: "前のディスプレイへ移動",
+            subtitle_msg: HubMsg::SnapPrevDisplaySub,
             shortcut: "⌃⌥⌘←",
             keywords: "window display monitor screen prev move モニター ディスプレイ 移動",
         },
@@ -617,7 +601,7 @@ fn pick_screen_index_for_rect(screens: &[AxRect], win: Option<AxRect>) -> usize 
         .unwrap_or(0)
 }
 
-/// Snap the focused window of `target_pid` (or current frontmost non-FeatherHub app if `None`).
+/// Snap the focused window of `target_pid` (or current frontmost non-TachyonHub app if `None`).
 pub fn snap_window(mtm: MainThreadMarker, action: SnapAction, target_pid: Option<i32>) -> Result<(), String> {
     if !is_accessibility_trusted() {
         prompt_accessibility_permission();

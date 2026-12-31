@@ -7,11 +7,11 @@ use std::time::{Duration, Instant};
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Sel};
-use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAnimationContext, NSApplication, NSApplicationActivationOptions,
-    NSApplicationActivationPolicy, NSBackingStoreType, NSBezierPath, NSButton, NSColor, NSEvent,
-    NSEventMask, NSEventModifierFlags, NSEventType, NSFont, NSImage, NSImageScaling, NSImageView,
+    NSApplicationActivationPolicy, NSBezierPath, NSButton, NSColor, NSEvent, NSEventMask,
+    NSEventModifierFlags, NSEventType, NSFont, NSImage, NSImageScaling, NSImageView,
     NSLineBreakMode, NSMenu, NSMenuItem, NSPanel, NSRunningApplication, NSScreen, NSScrollView,
     NSTextAlignment, NSTextField, NSTrackingArea, NSTrackingAreaOptions, NSView,
     NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
@@ -22,17 +22,32 @@ use objc2_foundation::{
     NSTimer, NSURL,
 };
 use objc2_quartz_core::{CAMediaTimingFunction, CATransaction};
+use tachyon_core::ipc_contract::{
+    LEGACY_MIXER_STATE_CHANGED_NOTIF, MIXER_STATE_CHANGED_NOTIF,
+};
+use tachyon_core::process_names::is_tachyon_or_legacy_bundle_id;
+use tachyon_core::tcc::{self, PrivacyPane};
+use tachyon_i18n::{
+    self, CommonMsg, LanguagePref, ResolvedLang, SUITE_LANGUAGE_CHANGED_NOTIF,
+};
+use tachyon_ui::{KeyablePanel, TachyonVolumeSlider, make_label, tokens};
 
+use crate::i18n::{
+    NotchMsg, format_awake_app_desc, format_awake_ended_event, format_awake_header_on_tooltip,
+    format_awake_remaining_desc, format_header_tab_all, format_header_tab_media_count,
+    format_header_tab_paused, format_header_tab_shelf, format_list_paused_subtitle,
+    format_low_battery_badge, format_low_battery_paused_event, format_trigger_apps_count,
+};
 use crate::media::{self, MediaSource, NowPlayingState, TransportAction, TransportTarget};
 use crate::notch_view::NotchSurfaceView;
 use crate::power::{self, CaffeinateDuration, CaffeinateManager};
 use crate::shelf::{self, ShelfFileTile, ShelfStore};
 use crate::timer::{
-    self, CompactStatus, FocusTimerEngine, PomodoroPhase, PomodoroPreset, TimerCompletionEvent,
-    TimerRunState, TimerSubTab,
+    self, CompactStatus, FocusTimerEngine, PomodoroPhase, PomodoroPreset, TimerRunState,
+    TimerSubTab,
 };
 use crate::visualizer::AudioVisualizerView;
-use crate::volume::{NotchVolumeSlider, VolumeBridge, VolumePref};
+use crate::volume::{VolumeBridge, VolumePref, make_notch_volume_slider, sync_volume_slider};
 
 #[link(name = "System", kind = "dylib")]
 unsafe extern "C" {
@@ -61,8 +76,8 @@ extern "C" fn apply_media_poll_on_main(ctx: *mut c_void) {
     let Some(obj) = delivery.controller.0.load() else {
         return;
     };
-    let ctrl: &FeatherNotchController =
-        unsafe { &*(Retained::as_ptr(&obj) as *const FeatherNotchController) };
+    let ctrl: &TachyonNotchController =
+        unsafe { &*(Retained::as_ptr(&obj) as *const TachyonNotchController) };
     ctrl.apply_polled_media_states(delivery.states, delivery.dead_bundle_ids);
 }
 
@@ -90,21 +105,6 @@ impl NotchTab {
         }
     }
 }
-
-define_class!(
-    #[unsafe(super(NSPanel))]
-    #[thread_kind = MainThreadOnly]
-    struct KeyableNotchPanel;
-
-    unsafe impl NSObjectProtocol for KeyableNotchPanel {}
-
-    impl KeyableNotchPanel {
-        #[unsafe(method(canBecomeKeyWindow))]
-        fn can_become_key_window(&self) -> bool {
-            true
-        }
-    }
-);
 
 #[derive(Debug, Clone, Copy)]
 struct HardwareNotchGeom {
@@ -489,7 +489,7 @@ struct ListRowVolumeWidgets {
     bundle_id: String,
     play_btn: Retained<NotchHoverButton>,
     mute_btn: Retained<NotchHoverButton>,
-    slider: Retained<NotchVolumeSlider>,
+    slider: Retained<TachyonVolumeSlider>,
     pct_lbl: Retained<NSTextField>,
 }
 
@@ -511,7 +511,7 @@ struct ListRenderSig {
 }
 
 pub struct NotchControllerIvars {
-    panel: Retained<KeyableNotchPanel>,
+    panel: Retained<KeyablePanel>,
     surface: RefCell<Option<Retained<NotchSurfaceView>>>,
 
     // Compact closed-state widgets
@@ -553,7 +553,7 @@ pub struct NotchControllerIvars {
     expanded_viz: RefCell<Option<Retained<AudioVisualizerView>>>,
     detail_dismiss_btn: RefCell<Option<Retained<NotchHoverButton>>>,
     detail_mute_btn: RefCell<Option<Retained<NotchHoverButton>>>,
-    detail_vol_slider: RefCell<Option<Retained<NotchVolumeSlider>>>,
+    detail_vol_slider: RefCell<Option<Retained<TachyonVolumeSlider>>>,
     detail_vol_lbl: RefCell<Option<Retained<NSTextField>>>,
 
     // Shelf tab views
@@ -573,12 +573,15 @@ pub struct NotchControllerIvars {
     timer_clock_lbl: RefCell<Option<Retained<NSTextField>>>,
     timer_prog_fill: RefCell<Option<Retained<NSView>>>,
     timer_start_btn: RefCell<Option<Retained<NotchHoverButton>>>,
+    timer_reset_btn: RefCell<Option<Retained<NotchHoverButton>>>,
     timer_preset_btns: RefCell<Vec<(u32, Retained<NotchHoverButton>)>>,
     pomo_subpane: RefCell<Option<Retained<NSView>>>,
     pomo_clock_lbl: RefCell<Option<Retained<NSTextField>>>,
     pomo_prog_fill: RefCell<Option<Retained<NSView>>>,
     pomo_phase_lbl: RefCell<Option<Retained<NSTextField>>>,
     pomo_start_btn: RefCell<Option<Retained<NotchHoverButton>>>,
+    pomo_skip_btn: RefCell<Option<Retained<NotchHoverButton>>>,
+    pomo_reset_btn: RefCell<Option<Retained<NotchHoverButton>>>,
     pomo_preset_25_btn: RefCell<Option<Retained<NotchHoverButton>>>,
     pomo_preset_50_btn: RefCell<Option<Retained<NotchHoverButton>>>,
     pomo_awake_chip_btn: RefCell<Option<Retained<NotchHoverButton>>>,
@@ -622,7 +625,7 @@ pub struct NotchControllerIvars {
     artwork_cache: RefCell<HashMap<String, Retained<NSImage>>>,
     /// Accent color keyed by `artwork_key`.
     accent_cache: RefCell<HashMap<String, (f64, f64, f64)>>,
-    /// Per-app volume bridge synchronized with FeatherMixer.
+    /// Per-app volume bridge synchronized with TachyonMixer.
     volume_bridge: RefCell<VolumeBridge>,
     shelf_store: RefCell<ShelfStore>,
     media_poll_in_flight: Cell<bool>,
@@ -641,11 +644,11 @@ define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[ivars = NotchControllerIvars]
-    pub struct FeatherNotchController;
+    pub struct TachyonNotchController;
 
-    unsafe impl NSObjectProtocol for FeatherNotchController {}
+    unsafe impl NSObjectProtocol for TachyonNotchController {}
 
-    impl FeatherNotchController {
+    impl TachyonNotchController {
         // === Hover / Click / Drag on Notch Surface ===
         #[unsafe(method(onNotchMouseEntered:))]
         fn on_notch_mouse_entered(&self, _sender: Option<&NSObject>) {
@@ -1174,33 +1177,51 @@ define_class!(
         fn on_open_accessibility_clicked(&self, _sender: Option<&NSObject>) {
             let mtm = MainThreadMarker::from(self);
             self.set_expanded(mtm, false, true);
-            if let Some(url) = NSURL::URLWithString(&NSString::from_str(
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-            )) {
-                NSWorkspace::sharedWorkspace().openURL(&url);
+            if !tcc::is_accessibility_trusted() {
+                let _ = tcc::prompt_accessibility();
             }
+            let _ = tcc::open_privacy_pane(PrivacyPane::Accessibility);
         }
 
         #[unsafe(method(onOpenAutomationClicked:))]
         fn on_open_automation_clicked(&self, _sender: Option<&NSObject>) {
             let mtm = MainThreadMarker::from(self);
             self.set_expanded(mtm, false, true);
-            if let Some(url) = NSURL::URLWithString(&NSString::from_str(
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
-            )) {
-                NSWorkspace::sharedWorkspace().openURL(&url);
-            }
+            let _ = tcc::open_privacy_pane(PrivacyPane::Automation);
         }
 
-        // === Per-App Volume Actions (synchronized with FeatherMixer) ===
+        #[unsafe(method(onLanguagePrefSelected:))]
+        fn on_language_pref_selected(&self, sender: Option<&NSMenuItem>) {
+            let mtm = MainThreadMarker::from(self);
+            let Some(item) = sender else { return };
+            let pref = match item.tag() {
+                1 => LanguagePref::En,
+                2 => LanguagePref::Ja,
+                _ => LanguagePref::System,
+            };
+            if tachyon_i18n::set_and_save_pref(pref).is_err() {
+                let _ = tachyon_i18n::set_current_pref(pref);
+                tachyon_i18n::broadcast_language_changed(pref);
+            }
+            self.refresh_localized_ui(mtm);
+        }
+
+        #[unsafe(method(onSuiteLanguageChangedNotification:))]
+        fn on_suite_language_changed_notification(&self, _note: &NSNotification) {
+            let mtm = MainThreadMarker::from(self);
+            let _ = tachyon_i18n::init_from_disk();
+            self.refresh_localized_ui(mtm);
+        }
+
+        // === Per-App Volume Actions (synchronized with TachyonMixer) ===
         #[unsafe(method(onVolumeSliderChanged:))]
-        fn on_volume_slider_changed(&self, sender: Option<&NotchVolumeSlider>) {
+        fn on_volume_slider_changed(&self, sender: Option<&TachyonVolumeSlider>) {
             let Some(slider) = sender else { return };
-            let key = slider.app_key();
+            let key = slider.tag_str();
             if key.is_empty() {
                 return;
             }
-            let vol = slider.value();
+            let vol = slider.value() as f32;
             let is_final = slider.is_final();
             let prev = self.ivars().volume_bridge.borrow().get(&key);
             let muted = if prev.muted && vol > 0.01 {
@@ -1432,21 +1453,13 @@ define_class!(
     }
 );
 
-impl FeatherNotchController {
+impl TachyonNotchController {
     pub fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let geom = detect_hardware_notch(mtm);
         let init_rect = closed_rect_for(geom, 0.0);
 
         let mask = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
-        let panel: Retained<KeyableNotchPanel> = unsafe {
-            msg_send![
-                mtm.alloc::<KeyableNotchPanel>(),
-                initWithContentRect: init_rect,
-                styleMask: mask,
-                backing: NSBackingStoreType::Buffered,
-                defer: false
-            ]
-        };
+        let panel = KeyablePanel::new(mtm, init_rect, mask);
         panel.setLevel(27);
         panel.setOpaque(false);
         panel.setBackgroundColor(Some(&NSColor::clearColor()));
@@ -1515,12 +1528,15 @@ impl FeatherNotchController {
             timer_clock_lbl: RefCell::new(None),
             timer_prog_fill: RefCell::new(None),
             timer_start_btn: RefCell::new(None),
+            timer_reset_btn: RefCell::new(None),
             timer_preset_btns: RefCell::new(Vec::new()),
             pomo_subpane: RefCell::new(None),
             pomo_clock_lbl: RefCell::new(None),
             pomo_prog_fill: RefCell::new(None),
             pomo_phase_lbl: RefCell::new(None),
             pomo_start_btn: RefCell::new(None),
+            pomo_skip_btn: RefCell::new(None),
+            pomo_reset_btn: RefCell::new(None),
             pomo_preset_25_btn: RefCell::new(None),
             pomo_preset_50_btn: RefCell::new(None),
             pomo_awake_chip_btn: RefCell::new(None),
@@ -1705,7 +1721,7 @@ impl FeatherNotchController {
             CGRect::new(CGPoint::new(18.0, header_y + 2.0), CGSize::new(66.0, 22.0)),
             11.0,
         );
-        tab_media.setTitle(&NSString::from_str("Media"));
+        tab_media.setTitle(&NSString::from_str(NotchMsg::TabMedia.t()));
         tab_media.setFont(Some(&NSFont::systemFontOfSize_weight(11.0, 0.25)));
         tab_media.setContentTintColor(Some(&NSColor::whiteColor()));
         tab_media.set_selected(true);
@@ -1721,10 +1737,10 @@ impl FeatherNotchController {
             CGRect::new(CGPoint::new(88.0, header_y + 2.0), CGSize::new(54.0, 22.0)),
             11.0,
         );
-        tab_timer.setTitle(&NSString::from_str("Focus"));
+        tab_timer.setTitle(&NSString::from_str(NotchMsg::TabFocus.t()));
         tab_timer.setFont(Some(&NSFont::systemFontOfSize_weight(11.0, 0.25)));
         tab_timer.setContentTintColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.65)));
-        tab_timer.setToolTip(Some(&NSString::from_str("Timer, Pomodoro & Awake")));
+        tab_timer.setToolTip(Some(&NSString::from_str(NotchMsg::TabFocusTooltip.t())));
         unsafe {
             tab_timer.setTarget(Some(self));
             tab_timer.setAction(Some(sel!(onTabTimerClicked:)));
@@ -1740,7 +1756,7 @@ impl FeatherNotchController {
             ),
             11.0,
         );
-        tab_shelf.setTitle(&NSString::from_str("Shelf"));
+        tab_shelf.setTitle(&NSString::from_str(NotchMsg::TabShelf.t()));
         tab_shelf.setFont(Some(&NSFont::systemFontOfSize_weight(11.0, 0.25)));
         tab_shelf.setContentTintColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.72)));
         unsafe {
@@ -1760,13 +1776,15 @@ impl FeatherNotchController {
         );
         if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
             &NSString::from_str("cup.and.saucer.fill"),
-            Some(&NSString::from_str("Toggle Keep Awake")),
+            Some(&NSString::from_str(NotchMsg::HeaderKeepAwakeToggle.t())),
         ) {
             img.setTemplate(true);
             caff_btn.setImage(Some(&img));
         }
         caff_btn.setContentTintColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.58)));
-        caff_btn.setToolTip(Some(&NSString::from_str("Toggle Keep Awake (Caffeinate)")));
+        caff_btn.setToolTip(Some(&NSString::from_str(
+            NotchMsg::HeaderKeepAwakeToggle.t(),
+        )));
         unsafe {
             caff_btn.setTarget(Some(self));
             caff_btn.setAction(Some(sel!(onCaffeinateHeaderClicked:)));
@@ -1784,13 +1802,13 @@ impl FeatherNotchController {
         );
         if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
             &NSString::from_str("pin"),
-            Some(&NSString::from_str("Pin open")),
+            Some(&NSString::from_str(NotchMsg::HeaderPinTooltip.t())),
         ) {
             img.setTemplate(true);
             pin_btn.setImage(Some(&img));
         }
         pin_btn.setContentTintColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.60)));
-        pin_btn.setToolTip(Some(&NSString::from_str("Keep notch expanded")));
+        pin_btn.setToolTip(Some(&NSString::from_str(NotchMsg::HeaderPinTooltip.t())));
         unsafe {
             pin_btn.setTarget(Some(self));
             pin_btn.setAction(Some(sel!(onPinToggleClicked:)));
@@ -1808,7 +1826,7 @@ impl FeatherNotchController {
         );
         if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
             &NSString::from_str("ellipsis"),
-            Some(&NSString::from_str("Options")),
+            Some(&NSString::from_str(NotchMsg::HeaderOptionsDesc.t())),
         ) {
             img.setTemplate(true);
             menu_btn.setImage(Some(&img));
@@ -1862,7 +1880,9 @@ impl FeatherNotchController {
         // Invisible hover button over artwork to focus/open the playing app on click
         let art_btn = NotchHoverButton::new(mtm, art_frame, 15.0);
         art_btn.setTitle(&NSString::from_str(""));
-        art_btn.setToolTip(Some(&NSString::from_str("Click to bring app to front")));
+        art_btn.setToolTip(Some(&NSString::from_str(
+            NotchMsg::ArtworkFocusTooltip.t(),
+        )));
         unsafe {
             art_btn.setTarget(Some(self));
             art_btn.setAction(Some(sel!(onArtworkClicked:)));
@@ -1888,7 +1908,7 @@ impl FeatherNotchController {
 
         let title_lbl = make_label(
             mtm,
-            "Nothing Playing",
+            NotchMsg::NothingPlaying.t(),
             CGRect::new(CGPoint::new(right_x, 108.0), CGSize::new(right_w - 26.0, 21.0)),
             NSFont::systemFontOfSize_weight(14.0, 0.3),
             NSColor::whiteColor(),
@@ -1918,14 +1938,14 @@ impl FeatherNotchController {
         );
         if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
             &NSString::from_str("xmark"),
-            Some(&NSString::from_str("Remove paused track")),
+            Some(&NSString::from_str(NotchMsg::RemovePausedTrack.t())),
         ) {
             img.setTemplate(true);
             detail_dismiss.setImage(Some(&img));
         }
         detail_dismiss
             .setContentTintColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.48)));
-        detail_dismiss.setToolTip(Some(&NSString::from_str("Remove paused track")));
+        detail_dismiss.setToolTip(Some(&NSString::from_str(NotchMsg::RemovePausedTrack.t())));
         detail_dismiss.setHidden(true);
         unsafe {
             detail_dismiss.setTarget(Some(self));
@@ -1936,7 +1956,7 @@ impl FeatherNotchController {
 
         let subtitle_lbl = make_label(
             mtm,
-            "Play in Music, Spotify, or Safari • Drop files anytime",
+            NotchMsg::NothingPlayingSubtitle.t(),
             CGRect::new(CGPoint::new(right_x, 89.0), CGSize::new(right_w, 17.0)),
             NSFont::systemFontOfSize(11.5),
             NSColor::colorWithCalibratedWhite_alpha(1.0, 0.56),
@@ -1950,15 +1970,11 @@ impl FeatherNotchController {
         let ax_hint = NotchHoverButton::new(
             mtm,
             CGRect::new(CGPoint::new(right_x, 66.0), CGSize::new(244.0, 20.0)),
-            8.0,
+            tokens::RADIUS_CONTROL,
         );
-        ax_hint.setTitle(&NSString::from_str(
-            "Enable Song Title & Cover Art (Accessibility)  →",
-        ));
+        ax_hint.setTitle(&NSString::from_str(NotchMsg::EnableAxDetailHint.t()));
         ax_hint.setFont(Some(&NSFont::systemFontOfSize_weight(10.5, 0.15)));
-        ax_hint.setContentTintColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
-            1.0, 0.78, 0.38, 0.92,
-        )));
+        ax_hint.setContentTintColor(Some(&tokens::accent_amber()));
         ax_hint.set_selected(true);
         ax_hint.setHidden(true);
         unsafe {
@@ -2034,7 +2050,9 @@ impl FeatherNotchController {
             CGRect::new(CGPoint::new(right_x - 2.0, 6.0), CGSize::new(24.0, 22.0)),
             6.0,
         );
-        detail_mute.setToolTip(Some(&NSString::from_str("Mute / Unmute app")));
+        detail_mute.setToolTip(Some(&NSString::from_str(
+            NotchMsg::VolumeMuteAppTooltip.t(),
+        )));
         unsafe {
             detail_mute.setTarget(Some(self));
             detail_mute.setAction(Some(sel!(onVolumeMuteClicked:)));
@@ -2042,7 +2060,7 @@ impl FeatherNotchController {
         detail_box.addSubview(&detail_mute);
         *self.ivars().detail_mute_btn.borrow_mut() = Some(detail_mute);
 
-        let detail_slider = NotchVolumeSlider::new(
+        let detail_slider = make_notch_volume_slider(
             mtm,
             CGRect::new(
                 CGPoint::new(right_x + 26.0, 8.0),
@@ -2054,7 +2072,7 @@ impl FeatherNotchController {
             sel!(onVolumeSliderChanged:),
         );
         detail_slider.setToolTip(Some(&NSString::from_str(
-            "App volume (0–150%). Double-click for 100%.",
+            NotchMsg::VolumeDetailSliderTooltip.t(),
         )));
         detail_box.addSubview(&detail_slider);
         *self.ivars().detail_vol_slider.borrow_mut() = Some(detail_slider);
@@ -2102,15 +2120,16 @@ impl FeatherNotchController {
 
         let shelf_empty = make_label(
             mtm,
-            "Drop files here to hold on Shelf\nDrag out anytime into any app",
+            NotchMsg::ShelfEmptyPrompt.t(),
             CGRect::new(
                 CGPoint::new(12.0, (drop_h - 32.0) / 2.0),
                 CGSize::new(drop_w - 24.0, 32.0),
             ),
             NSFont::systemFontOfSize(11.0),
-            NSColor::colorWithCalibratedWhite_alpha(1.0, 0.48),
+            tokens::text_muted(),
         );
         shelf_empty.setAlignment(NSTextAlignment::Center);
+        shelf_empty.setLineBreakMode(NSLineBreakMode::ByWordWrapping);
         shelf_drop.addSubview(&shelf_empty);
         *self.ivars().shelf_empty_lbl.borrow_mut() = Some(shelf_empty);
 
@@ -2148,14 +2167,12 @@ impl FeatherNotchController {
             ad_btn.setImage(Some(&img));
             ad_btn.setImagePosition(objc2_app_kit::NSCellImagePosition::ImageAbove);
         }
-        ad_btn.setTitle(&NSString::from_str("AirDrop"));
+        ad_btn.setTitle(&NSString::from_str(NotchMsg::AirDropTitle.t()));
         ad_btn.setFont(Some(&NSFont::systemFontOfSize_weight(11.5, 0.25)));
         ad_btn.setContentTintColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
             0.48, 0.86, 1.0, 0.96,
         )));
-        ad_btn.setToolTip(Some(&NSString::from_str(
-            "Drop files here to AirDrop immediately, or click to AirDrop Shelf items",
-        )));
+        ad_btn.setToolTip(Some(&NSString::from_str(NotchMsg::AirDropTooltip.t())));
         unsafe {
             ad_btn.setTarget(Some(self));
             ad_btn.setAction(Some(sel!(onAirDropShelfClicked:)));
@@ -2175,7 +2192,7 @@ impl FeatherNotchController {
 
         let sub_timer = make_subtab_btn(
             mtm,
-            "Timer",
+            NotchMsg::SubTabTimer.t(),
             "timer",
             CGRect::new(CGPoint::new(0.0, 114.0), CGSize::new(68.0, 22.0)),
             self,
@@ -2183,7 +2200,7 @@ impl FeatherNotchController {
         );
         let sub_pomo = make_subtab_btn(
             mtm,
-            "Pomodoro",
+            NotchMsg::SubTabPomodoro.t(),
             "pomo",
             CGRect::new(CGPoint::new(72.0, 114.0), CGSize::new(82.0, 22.0)),
             self,
@@ -2191,7 +2208,7 @@ impl FeatherNotchController {
         );
         let sub_awake = make_subtab_btn(
             mtm,
-            "Awake",
+            NotchMsg::SubTabAwake.t(),
             "awake",
             CGRect::new(CGPoint::new(158.0, 114.0), CGSize::new(68.0, 22.0)),
             self,
@@ -2296,12 +2313,12 @@ impl FeatherNotchController {
         let t_start = NotchHoverButton::new(
             mtm,
             CGRect::new(CGPoint::new(196.0, 16.0), CGSize::new(150.0, 36.0)),
-            12.0,
+            tokens::RADIUS_CARD,
         );
-        t_start.setTitle(&NSString::from_str("Start"));
+        t_start.setTitle(&NSString::from_str(NotchMsg::BtnStart.t()));
         t_start.setFont(Some(&NSFont::systemFontOfSize_weight(12.5, 0.3)));
         t_start.setContentTintColor(Some(&NSColor::whiteColor()));
-        t_start.set_accent_rgb(Some((0.36, 0.88, 0.96)));
+        t_start.set_accent_rgb(Some(tokens::RGB_ACCENT_CYAN));
         t_start.set_selected(true);
         unsafe {
             t_start.setTarget(Some(self));
@@ -2312,13 +2329,14 @@ impl FeatherNotchController {
 
         let t_reset = make_chip_btn(
             mtm,
-            "Reset",
+            NotchMsg::BtnReset.t(),
             "reset",
             CGRect::new(CGPoint::new(354.0, 16.0), CGSize::new(70.0, 36.0)),
             self,
             sel!(onTimerResetClicked:),
         );
         t_pane.addSubview(&t_reset);
+        *self.ivars().timer_reset_btn.borrow_mut() = Some(t_reset);
 
         timer_box.addSubview(&t_pane);
         *self.ivars().timer_subpane.borrow_mut() = Some(t_pane);
@@ -2390,15 +2408,13 @@ impl FeatherNotchController {
         );
         let p_awake_chip = make_chip_btn(
             mtm,
-            "Auto Awake",
+            NotchMsg::BtnAutoAwake.t(),
             "pomo_awake",
             CGRect::new(CGPoint::new(324.0, 68.0), CGSize::new(100.0, 24.0)),
             self,
             sel!(onSleepOptClicked:),
         );
-        p_awake_chip.setToolTip(Some(&NSString::from_str(
-            "Automatically keep Mac awake during Pomodoro Focus",
-        )));
+        p_awake_chip.setToolTip(Some(&NSString::from_str(NotchMsg::AutoAwakeTooltip.t())));
         p_pane.addSubview(&p_25);
         p_pane.addSubview(&p_50);
         p_pane.addSubview(&p_awake_chip);
@@ -2409,12 +2425,12 @@ impl FeatherNotchController {
         let p_start = NotchHoverButton::new(
             mtm,
             CGRect::new(CGPoint::new(196.0, 16.0), CGSize::new(124.0, 36.0)),
-            12.0,
+            tokens::RADIUS_CARD,
         );
-        p_start.setTitle(&NSString::from_str("Start"));
+        p_start.setTitle(&NSString::from_str(NotchMsg::BtnStart.t()));
         p_start.setFont(Some(&NSFont::systemFontOfSize_weight(12.5, 0.3)));
         p_start.setContentTintColor(Some(&NSColor::whiteColor()));
-        p_start.set_accent_rgb(Some((1.0, 0.44, 0.36)));
+        p_start.set_accent_rgb(Some(tokens::RGB_ACCENT_CORAL));
         p_start.set_selected(true);
         unsafe {
             p_start.setTarget(Some(self));
@@ -2425,7 +2441,7 @@ impl FeatherNotchController {
 
         let p_skip = make_chip_btn(
             mtm,
-            "Skip",
+            NotchMsg::BtnSkip.t(),
             "skip",
             CGRect::new(CGPoint::new(326.0, 16.0), CGSize::new(46.0, 36.0)),
             self,
@@ -2433,7 +2449,7 @@ impl FeatherNotchController {
         );
         let p_reset = make_chip_btn(
             mtm,
-            "Reset",
+            NotchMsg::BtnReset.t(),
             "reset",
             CGRect::new(CGPoint::new(376.0, 16.0), CGSize::new(48.0, 36.0)),
             self,
@@ -2441,6 +2457,8 @@ impl FeatherNotchController {
         );
         p_pane.addSubview(&p_skip);
         p_pane.addSubview(&p_reset);
+        *self.ivars().pomo_skip_btn.borrow_mut() = Some(p_skip);
+        *self.ivars().pomo_reset_btn.borrow_mut() = Some(p_reset);
 
         timer_box.addSubview(&p_pane);
         *self.ivars().pomo_subpane.borrow_mut() = Some(p_pane);
@@ -2451,9 +2469,9 @@ impl FeatherNotchController {
         let a_toggle = NotchHoverButton::new(
             mtm,
             CGRect::new(CGPoint::new(0.0, 72.0), CGSize::new(128.0, 30.0)),
-            10.0,
+            tokens::RADIUS_PILL,
         );
-        a_toggle.setTitle(&NSString::from_str("Awake Off"));
+        a_toggle.setTitle(&NSString::from_str(NotchMsg::AwakeOff.t()));
         a_toggle.set_subtle_bg(true);
         a_toggle.setFont(Some(&NSFont::systemFontOfSize_weight(11.5, 0.3)));
         a_toggle.setContentTintColor(Some(&NSColor::whiteColor()));
@@ -2489,14 +2507,14 @@ impl FeatherNotchController {
         let sleep_disp_btn = NotchHoverButton::new(
             mtm,
             CGRect::new(CGPoint::new(342.0, 72.0), CGSize::new(82.0, 30.0)),
-            10.0,
+            tokens::RADIUS_PILL,
         );
-        sleep_disp_btn.setTitle(&NSString::from_str(" Screen Off"));
+        sleep_disp_btn.setTitle(&NSString::from_str(NotchMsg::BtnScreenOff.t()));
         sleep_disp_btn.set_subtle_bg(true);
         sleep_disp_btn.setFont(Some(&NSFont::systemFontOfSize_weight(10.5, 0.25)));
         if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
             &NSString::from_str("moon.stars.fill"),
-            Some(&NSString::from_str("Turn Off Screen While Staying Awake")),
+            Some(&NSString::from_str(NotchMsg::MenuScreenOffEnabled.t())),
         ) {
             img.setTemplate(true);
             sleep_disp_btn.setImage(Some(&img));
@@ -2507,7 +2525,7 @@ impl FeatherNotchController {
             0.66, 0.84, 1.0, 0.94,
         )));
         sleep_disp_btn.setToolTip(Some(&NSString::from_str(
-            "Keep Mac awake and turn off screen after hands settle",
+            NotchMsg::ScreenOffEnabledTooltip.t(),
         )));
         unsafe {
             sleep_disp_btn.setTarget(Some(self));
@@ -2521,7 +2539,7 @@ impl FeatherNotchController {
             "display",
             "moon.zzz",
             CGRect::new(CGPoint::new(0.0, 36.0), CGSize::new(164.0, 26.0)),
-            "Allow display to dim/sleep while system stays awake",
+            NotchMsg::OptAllowDisplaySleepTooltip.t(),
             self,
         );
         let opt_lid = make_opt_toggle_btn(
@@ -2529,7 +2547,7 @@ impl FeatherNotchController {
             "lid",
             "laptopcomputer",
             CGRect::new(CGPoint::new(169.0, 36.0), CGSize::new(134.0, 26.0)),
-            "Prevent sleep when lid is closed on AC power (IOKit, auto-released on quit)",
+            NotchMsg::OptLidClosedAcTooltip.t(),
             self,
         );
         let opt_batt = make_opt_toggle_btn(
@@ -2537,7 +2555,7 @@ impl FeatherNotchController {
             "low_batt",
             "battery.25",
             CGRect::new(CGPoint::new(308.0, 36.0), CGSize::new(116.0, 26.0)),
-            "Auto-stop Keep Awake on battery at or below 20%",
+            NotchMsg::OptLowBatteryTooltip.t(),
             self,
         );
         let opt_disk = make_opt_toggle_btn(
@@ -2545,7 +2563,7 @@ impl FeatherNotchController {
             "disk",
             "internaldrive",
             CGRect::new(CGPoint::new(0.0, 4.0), CGSize::new(138.0, 26.0)),
-            "Prevent disk idle sleep",
+            NotchMsg::OptDiskAwakeTooltip.t(),
             self,
         );
         let opt_pomo = make_opt_toggle_btn(
@@ -2553,7 +2571,7 @@ impl FeatherNotchController {
             "pomo_awake",
             "flame",
             CGRect::new(CGPoint::new(143.0, 4.0), CGSize::new(138.0, 26.0)),
-            "Automatically stay awake during Pomodoro Focus",
+            NotchMsg::OptOnFocusTooltip.t(),
             self,
         );
         let opt_app = make_opt_toggle_btn(
@@ -2561,7 +2579,7 @@ impl FeatherNotchController {
             "app_trigger",
             "bolt.fill",
             CGRect::new(CGPoint::new(286.0, 4.0), CGSize::new(138.0, 26.0)),
-            "Auto-enable Keep Awake while chosen apps are running (zero polling)",
+            NotchMsg::OptAppTriggerTooltip.t(),
             self,
         );
         unsafe {
@@ -2586,7 +2604,7 @@ impl FeatherNotchController {
         exp.addSubview(&timer_box);
         *self.ivars().timer_container.borrow_mut() = Some(timer_box);
 
-        // Subtle FeatherHub-style keyboard shortcut hint bar at the bottom of expanded Notch
+        // Subtle TachyonHub-style keyboard shortcut hint bar at the bottom of expanded Notch
         let key_hint = make_label(
             mtm,
             shortcut_hint_for_tab(NotchTab::Media, TimerSubTab::Pomodoro),
@@ -2625,7 +2643,19 @@ impl FeatherNotchController {
             center.addObserver_selector_name_object(
                 self,
                 sel!(onMixerStateChangedNotification:),
-                Some(&NSString::from_str("com.takyone.feather-mixer.stateChanged")),
+                Some(&NSString::from_str(MIXER_STATE_CHANGED_NOTIF)),
+                None,
+            );
+            center.addObserver_selector_name_object(
+                self,
+                sel!(onMixerStateChangedNotification:),
+                Some(&NSString::from_str(LEGACY_MIXER_STATE_CHANGED_NOTIF)),
+                None,
+            );
+            center.addObserver_selector_name_object(
+                self,
+                sel!(onSuiteLanguageChangedNotification:),
+                Some(&NSString::from_str(SUITE_LANGUAGE_CHANGED_NOTIF)),
                 None,
             );
             // Event-driven app launch/quit hooks for zero-polling App Trigger Keep Awake
@@ -3143,7 +3173,7 @@ impl FeatherNotchController {
             let Some(bid) = app.bundleIdentifier().map(|s| s.to_string()) else {
                 continue;
             };
-            if bid == "com.takyone.feather-notch" {
+            if is_tachyon_or_legacy_bundle_id(&bid) {
                 continue;
             }
             let name = app
@@ -3165,7 +3195,7 @@ impl FeatherNotchController {
         let hdr = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Keep Awake While Running"),
+                &NSString::from_str(NotchMsg::TriggerMenuHeader.t()),
                 None,
                 &NSString::from_str(""),
             )
@@ -3198,7 +3228,7 @@ impl FeatherNotchController {
             let clear_mi = unsafe {
                 NSMenuItem::initWithTitle_action_keyEquivalent(
                     mtm.alloc(),
-                    &NSString::from_str("Clear App Triggers"),
+                    &NSString::from_str(NotchMsg::TriggerMenuClear.t()),
                     Some(sel!(onClearTriggerApps:)),
                     &NSString::from_str(""),
                 )
@@ -3258,15 +3288,11 @@ impl FeatherNotchController {
         }
 
         if let Some(pct) = battery_stopped_pct {
-            let ev = TimerCompletionEvent {
-                title: "Keep Awake Paused".to_string(),
-                subtitle: format!("Battery at {pct}%"),
-                body: format!(
-                    "バッテリー残量が {pct}% 以下のためスリープ抑制を自動解除しました。"
-                ),
-            };
+            let lang = tachyon_i18n::current_lang();
+            let ev = format_low_battery_paused_event(pct, lang);
             timer::send_timer_notification(mtm, &ev);
-            *self.ivars().timer_notice.borrow_mut() = Some((format!("Battery {pct}%"), Instant::now()));
+            *self.ivars().timer_notice.borrow_mut() =
+                Some((format_low_battery_badge(pct, lang), Instant::now()));
             self.refresh_header_caffeinate_btn();
             if self.ivars().expanded.get() && self.ivars().active_tab.get() == NotchTab::Timer {
                 self.refresh_timer_ui();
@@ -3290,11 +3316,7 @@ impl FeatherNotchController {
             }
         }
         if caff_expired {
-            let ev = TimerCompletionEvent {
-                title: "Keep Awake Ended".to_string(),
-                subtitle: "Caffeinate".to_string(),
-                body: "設定時間が経過したためスリープ抑制を解除しました。".to_string(),
-            };
+            let ev = format_awake_ended_event(tachyon_i18n::current_lang());
             timer::send_timer_notification(mtm, &ev);
             *self.ivars().timer_notice.borrow_mut() = Some((ev.title, Instant::now()));
         }
@@ -3623,34 +3645,132 @@ impl FeatherNotchController {
         }
     }
 
+    fn refresh_localized_ui(&self, mtm: MainThreadMarker) {
+        if let Some(btn) = self.ivars().tab_timer_btn.borrow().as_ref() {
+            btn.setToolTip(Some(&NSString::from_str(NotchMsg::TabFocusTooltip.t())));
+        }
+        if let Some(btn) = self.ivars().pin_btn.borrow().as_ref() {
+            btn.setToolTip(Some(&NSString::from_str(NotchMsg::HeaderPinTooltip.t())));
+        }
+        if let Some(btn) = self.ivars().art_btn.borrow().as_ref() {
+            btn.setToolTip(Some(&NSString::from_str(
+                NotchMsg::ArtworkFocusTooltip.t(),
+            )));
+        }
+        if let Some(btn) = self.ivars().detail_dismiss_btn.borrow().as_ref() {
+            btn.setToolTip(Some(&NSString::from_str(NotchMsg::RemovePausedTrack.t())));
+        }
+        if let Some(btn) = self.ivars().ax_hint_btn.borrow().as_ref() {
+            btn.setTitle(&NSString::from_str(NotchMsg::EnableAxDetailHint.t()));
+        }
+        if let Some(btn) = self.ivars().detail_mute_btn.borrow().as_ref() {
+            btn.setToolTip(Some(&NSString::from_str(
+                NotchMsg::VolumeMuteAppTooltip.t(),
+            )));
+        }
+        if let Some(slider) = self.ivars().detail_vol_slider.borrow().as_ref() {
+            slider.setToolTip(Some(&NSString::from_str(
+                NotchMsg::VolumeDetailSliderTooltip.t(),
+            )));
+        }
+        if let Some(lbl) = self.ivars().shelf_empty_lbl.borrow().as_ref() {
+            lbl.setStringValue(&NSString::from_str(NotchMsg::ShelfEmptyPrompt.t()));
+        }
+        if let Some(btn) = self.ivars().airdrop_btn.borrow().as_ref() {
+            btn.setTitle(&NSString::from_str(NotchMsg::AirDropTitle.t()));
+            btn.setToolTip(Some(&NSString::from_str(NotchMsg::AirDropTooltip.t())));
+        }
+        if let Some(btn) = self.ivars().sub_timer_btn.borrow().as_ref() {
+            btn.setTitle(&NSString::from_str(NotchMsg::SubTabTimer.t()));
+        }
+        if let Some(btn) = self.ivars().sub_pomo_btn.borrow().as_ref() {
+            btn.setTitle(&NSString::from_str(NotchMsg::SubTabPomodoro.t()));
+        }
+        if let Some(btn) = self.ivars().sub_awake_btn.borrow().as_ref() {
+            btn.setTitle(&NSString::from_str(NotchMsg::SubTabAwake.t()));
+        }
+        if let Some(btn) = self.ivars().timer_reset_btn.borrow().as_ref() {
+            btn.setTitle(&NSString::from_str(NotchMsg::BtnReset.t()));
+        }
+        if let Some(btn) = self.ivars().pomo_skip_btn.borrow().as_ref() {
+            btn.setTitle(&NSString::from_str(NotchMsg::BtnSkip.t()));
+        }
+        if let Some(btn) = self.ivars().pomo_reset_btn.borrow().as_ref() {
+            btn.setTitle(&NSString::from_str(NotchMsg::BtnReset.t()));
+        }
+        if let Some(btn) = self.ivars().pomo_awake_chip_btn.borrow().as_ref() {
+            btn.setToolTip(Some(&NSString::from_str(NotchMsg::AutoAwakeTooltip.t())));
+        }
+        if let Some(btn) = self.ivars().sleep_disp_btn.borrow().as_ref() {
+            btn.setTitle(&NSString::from_str(NotchMsg::BtnScreenOff.t()));
+        }
+        if let Some(btn) = self.ivars().opt_allow_display_btn.borrow().as_ref() {
+            btn.setToolTip(Some(&NSString::from_str(
+                NotchMsg::OptAllowDisplaySleepTooltip.t(),
+            )));
+        }
+        if let Some(btn) = self.ivars().opt_lid_ac_btn.borrow().as_ref() {
+            btn.setToolTip(Some(&NSString::from_str(
+                NotchMsg::OptLidClosedAcTooltip.t(),
+            )));
+        }
+        if let Some(btn) = self.ivars().opt_low_batt_btn.borrow().as_ref() {
+            btn.setToolTip(Some(&NSString::from_str(
+                NotchMsg::OptLowBatteryTooltip.t(),
+            )));
+        }
+        if let Some(btn) = self.ivars().opt_disk_btn.borrow().as_ref() {
+            btn.setToolTip(Some(&NSString::from_str(
+                NotchMsg::OptDiskAwakeTooltip.t(),
+            )));
+        }
+        if let Some(btn) = self.ivars().opt_pomo_awake_btn.borrow().as_ref() {
+            btn.setToolTip(Some(&NSString::from_str(NotchMsg::OptOnFocusTooltip.t())));
+        }
+        if let Some(btn) = self.ivars().opt_app_trigger_btn.borrow().as_ref() {
+            btn.setToolTip(Some(&NSString::from_str(
+                NotchMsg::OptAppTriggerTooltip.t(),
+            )));
+        }
+
+        // Force multi-source list cards to rebuild with updated localized labels & tooltips.
+        *self.ivars().last_list_sig.borrow_mut() = None;
+        self.refresh_header_caffeinate_btn();
+        self.refresh_timer_ui();
+        self.refresh_media_ui(mtm);
+        self.refresh_shelf_ui(mtm);
+        self.refresh_key_hint();
+        self.sync_all_volume_widgets();
+    }
+
     fn refresh_header_caffeinate_btn(&self) {
         let caff = self.ivars().caffeinate.borrow();
         let active = caff.is_effectively_active();
+        let lang = tachyon_i18n::current_lang();
         if let Some(btn) = self.ivars().caffeinate_btn.borrow().as_ref() {
             btn.set_selected(active);
             if active {
-                btn.set_accent_rgb(Some((1.0, 0.76, 0.28)));
-                btn.setContentTintColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
-                    1.0, 0.78, 0.30, 0.98,
-                )));
+                btn.set_accent_rgb(Some(tokens::RGB_ACCENT_AMBER));
+                btn.setContentTintColor(Some(&tokens::accent_amber()));
                 let dur_desc = match caff.remaining_secs() {
-                    Some(s) => format!("{} left", timer::format_countdown(s)),
+                    Some(s) => format_awake_remaining_desc(&timer::format_countdown(s), lang),
                     None if caff.is_manual_active() => "∞".to_string(),
-                    None if caff.active_trigger_app_name().is_some() => format!(
-                        "App: {}",
-                        caff.active_trigger_app_name().unwrap_or_default()
+                    None if caff.active_trigger_app_name().is_some() => format_awake_app_desc(
+                        caff.active_trigger_app_name().unwrap_or_default(),
+                        lang,
                     ),
-                    None => "Pomodoro Focus".to_string(),
+                    None => NotchMsg::PhaseFocus.text(lang).to_string(),
                 };
-                btn.setToolTip(Some(&NSString::from_str(&format!(
-                    "Keep Awake ON ({dur_desc}) · {} — Click to toggle",
-                    caff.policy().short_summary()
+                btn.setToolTip(Some(&NSString::from_str(&format_awake_header_on_tooltip(
+                    &dur_desc,
+                    &caff.policy().short_summary(),
+                    lang,
                 ))));
             } else {
                 btn.set_accent_rgb(None);
                 btn.setContentTintColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.58)));
                 btn.setToolTip(Some(&NSString::from_str(
-                    "Keep Awake OFF (Caffeinate) — Click to toggle",
+                    NotchMsg::HeaderKeepAwakeOffTooltip.text(lang),
                 )));
             }
         }
@@ -3661,6 +3781,7 @@ impl FeatherNotchController {
         let eng = self.ivars().timer_engine.borrow();
         let caff = self.ivars().caffeinate.borrow();
         let notice = self.ivars().timer_notice.borrow().clone();
+        let lang = tachyon_i18n::current_lang();
 
         // Update header `Focus` tab label when actively running
         if let Some(tab) = self.ivars().tab_timer_btn.borrow().as_ref() {
@@ -3669,7 +3790,7 @@ impl FeatherNotchController {
             } else if eng.timer_state == TimerRunState::Running {
                 timer::format_countdown(eng.timer_remaining_secs)
             } else {
-                "Focus".to_string()
+                NotchMsg::TabFocus.text(lang).to_string()
             };
             tab.setTitle(&NSString::from_str(&title));
         }
@@ -3679,7 +3800,7 @@ impl FeatherNotchController {
             (
                 self.ivars().sub_timer_btn.borrow(),
                 TimerSubTab::Timer,
-                (0.36, 0.88, 0.96),
+                tokens::RGB_ACCENT_CYAN,
             ),
             (
                 self.ivars().sub_pomo_btn.borrow(),
@@ -3689,7 +3810,7 @@ impl FeatherNotchController {
             (
                 self.ivars().sub_awake_btn.borrow(),
                 TimerSubTab::Awake,
-                (1.0, 0.76, 0.28),
+                tokens::RGB_ACCENT_AMBER,
             ),
         ] {
             if let Some(b) = btn_opt.as_ref() {
@@ -3709,18 +3830,16 @@ impl FeatherNotchController {
         if let Some(badge) = self.ivars().timer_status_badge.borrow().as_ref() {
             if let Some((ref msg, _)) = notice {
                 badge.setStringValue(&NSString::from_str(&format!("✓ {msg}")));
-                badge.setTextColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
-                    0.38, 0.94, 0.68, 0.96,
-                )));
+                badge.setTextColor(Some(&tokens::accent_green()));
             } else {
                 let (txt, color) = match sub {
                     TimerSubTab::Timer => match eng.timer_state {
                         TimerRunState::Running => (
-                            "Running".to_string(),
-                            NSColor::colorWithSRGBRed_green_blue_alpha(0.36, 0.88, 0.96, 0.92),
+                            NotchMsg::StatusRunning.text(lang).to_string(),
+                            tokens::accent_cyan(),
                         ),
                         TimerRunState::Paused => (
-                            "Paused".to_string(),
+                            NotchMsg::StatusPaused.text(lang).to_string(),
                             NSColor::colorWithCalibratedWhite_alpha(1.0, 0.52),
                         ),
                         TimerRunState::Idle => (
@@ -3731,8 +3850,12 @@ impl FeatherNotchController {
                     TimerSubTab::Pomodoro => {
                         let (r, g, b) = eng.pomo_phase.accent_rgb();
                         let state_str = match eng.pomo_state {
-                            TimerRunState::Running => eng.pomo_phase.label().to_string(),
-                            TimerRunState::Paused => format!("{} · Paused", eng.pomo_phase.label()),
+                            TimerRunState::Running => eng.pomo_phase.label_for(lang).to_string(),
+                            TimerRunState::Paused => format!(
+                                "{} · {}",
+                                eng.pomo_phase.label_for(lang),
+                                NotchMsg::StatusPaused.text(lang)
+                            ),
                             TimerRunState::Idle => String::new(),
                         };
                         (
@@ -3742,10 +3865,7 @@ impl FeatherNotchController {
                     }
                     TimerSubTab::Awake => {
                         if caff.is_effectively_active() {
-                            (
-                                caff.policy().short_summary(),
-                                NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.78, 0.30, 0.90),
-                            )
+                            (caff.policy().short_summary(), tokens::accent_amber())
                         } else {
                             (
                                 String::new(),
@@ -3782,16 +3902,20 @@ impl FeatherNotchController {
         }
         if let Some(btn) = self.ivars().timer_start_btn.borrow().as_ref() {
             let title = match eng.timer_state {
-                TimerRunState::Running => "Pause",
-                TimerRunState::Paused => "Resume",
-                TimerRunState::Idle => "Start",
+                TimerRunState::Running => NotchMsg::BtnPause.text(lang),
+                TimerRunState::Paused => NotchMsg::BtnResume.text(lang),
+                TimerRunState::Idle => NotchMsg::BtnStart.text(lang),
             };
             btn.setTitle(&NSString::from_str(title));
         }
         for (mins, btn) in self.ivars().timer_preset_btns.borrow().iter() {
             let active = eng.timer_total_secs == mins * 60;
             btn.set_selected(active);
-            btn.set_accent_rgb(if active { Some((0.36, 0.88, 0.96)) } else { None });
+            btn.set_accent_rgb(if active {
+                Some(tokens::RGB_ACCENT_CYAN)
+            } else {
+                None
+            });
         }
 
         // Refresh Pomodoro sub-pane
@@ -3820,18 +3944,20 @@ impl FeatherNotchController {
             }
             lbl.setStringValue(&NSString::from_str(&format!(
                 "{}  {}  ({})",
-                eng.pomo_phase.label(),
+                eng.pomo_phase.label_for(lang),
                 dots,
                 eng.pomo_completed_focus
             )));
         }
         if let Some(btn) = self.ivars().pomo_start_btn.borrow().as_ref() {
             let title = match eng.pomo_state {
-                TimerRunState::Running => "Pause",
-                TimerRunState::Paused => "Resume",
+                TimerRunState::Running => NotchMsg::BtnPause.text(lang),
+                TimerRunState::Paused => NotchMsg::BtnResume.text(lang),
                 TimerRunState::Idle => match eng.pomo_phase {
-                    PomodoroPhase::Focus => "Start",
-                    PomodoroPhase::ShortBreak | PomodoroPhase::LongBreak => "Start Break",
+                    PomodoroPhase::Focus => NotchMsg::BtnStart.text(lang),
+                    PomodoroPhase::ShortBreak | PomodoroPhase::LongBreak => {
+                        NotchMsg::BtnStartBreak.text(lang)
+                    }
                 },
             };
             btn.setTitle(&NSString::from_str(title));
@@ -3851,14 +3977,14 @@ impl FeatherNotchController {
         if let Some(chip) = self.ivars().pomo_awake_chip_btn.borrow().as_ref() {
             let on = pol.auto_awake_during_pomodoro;
             chip.set_selected(on);
-            chip.set_accent_rgb(if on { Some((1.0, 0.76, 0.28)) } else { None });
-            chip.setTitle(&NSString::from_str(if on {
-                "Auto Awake"
+            chip.set_accent_rgb(if on {
+                Some(tokens::RGB_ACCENT_AMBER)
             } else {
-                "Auto Awake"
-            }));
+                None
+            });
+            chip.setTitle(&NSString::from_str(NotchMsg::BtnAutoAwake.text(lang)));
             let tint = if on {
-                NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.86, 0.50, 0.96)
+                tokens::accent_amber()
             } else {
                 NSColor::colorWithCalibratedWhite_alpha(1.0, 0.58)
             };
@@ -3870,31 +3996,34 @@ impl FeatherNotchController {
             let on = caff.is_effectively_active();
             btn.set_selected(on);
             if on {
-                btn.set_accent_rgb(Some((1.0, 0.76, 0.28)));
+                btn.set_accent_rgb(Some(tokens::RGB_ACCENT_AMBER));
+                let prefix = NotchMsg::AwakeActivePrefix.text(lang);
                 let title = match caff.remaining_secs() {
-                    Some(s) => format!("Awake · {}", timer::format_countdown(s)),
-                    None if caff.is_manual_active() => "Awake · ∞".to_string(),
+                    Some(s) => format!("{prefix} · {}", timer::format_countdown(s)),
+                    None if caff.is_manual_active() => format!("{prefix} · ∞"),
                     None if caff.active_trigger_app_name().is_some() => {
                         let name = caff.active_trigger_app_name().unwrap_or("App");
                         let short: String = name.chars().take(10).collect();
-                        format!("Awake · {short}")
+                        format!("{prefix} · {short}")
                     }
-                    None => "Awake · Focus".to_string(),
+                    None => NotchMsg::AwakeFocusSource.text(lang).to_string(),
                 };
                 btn.setTitle(&NSString::from_str(&title));
-                btn.setContentTintColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
-                    1.0, 0.86, 0.48, 0.98,
-                )));
+                btn.setContentTintColor(Some(&tokens::accent_amber()));
             } else {
                 btn.set_accent_rgb(None);
-                btn.setTitle(&NSString::from_str("Awake Off"));
+                btn.setTitle(&NSString::from_str(NotchMsg::AwakeOff.text(lang)));
                 btn.setContentTintColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.68)));
             }
         }
         for (dur, btn) in self.ivars().awake_dur_btns.borrow().iter() {
             let sel = caff.duration() == *dur;
             btn.set_selected(sel);
-            btn.set_accent_rgb(if sel { Some((1.0, 0.76, 0.28)) } else { None });
+            btn.set_accent_rgb(if sel {
+                Some(tokens::RGB_ACCENT_AMBER)
+            } else {
+                None
+            });
         }
 
         if let Some(btn) = self.ivars().sleep_disp_btn.borrow().as_ref() {
@@ -3908,13 +4037,13 @@ impl FeatherNotchController {
                     0.66, 0.84, 1.0, 0.94,
                 )));
                 btn.setToolTip(Some(&NSString::from_str(
-                    "Keep Mac awake and turn off screen after hands settle",
+                    NotchMsg::ScreenOffEnabledTooltip.text(lang),
                 )));
             } else {
                 btn.set_accent_rgb(None);
                 btn.setContentTintColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.30)));
                 btn.setToolTip(Some(&NSString::from_str(
-                    "Enable 'Allow Display Sleep' first to turn off screen while awake",
+                    NotchMsg::ScreenOffDisabledTooltip.text(lang),
                 )));
             }
         }
@@ -3922,7 +4051,7 @@ impl FeatherNotchController {
         style_sleep_opt_btn(
             self.ivars().opt_allow_display_btn.borrow().as_deref(),
             pol.allow_display_sleep,
-            "Allow Display Sleep",
+            NotchMsg::OptAllowDisplaySleep.text(lang),
         );
         if let Some(btn) = self.ivars().opt_allow_display_btn.borrow().as_ref() {
             let sym = if pol.allow_display_sleep {
@@ -3941,31 +4070,31 @@ impl FeatherNotchController {
         style_sleep_opt_btn(
             self.ivars().opt_lid_ac_btn.borrow().as_deref(),
             pol.prevent_lid_close_sleep_ac,
-            "Lid Closed (AC)",
+            NotchMsg::OptLidClosedAc.text(lang),
         );
         style_sleep_opt_btn(
             self.ivars().opt_low_batt_btn.borrow().as_deref(),
             pol.stop_on_low_battery,
-            "Stop < 20%",
+            NotchMsg::OptLowBattery.text(lang),
         );
         style_sleep_opt_btn(
             self.ivars().opt_disk_btn.borrow().as_deref(),
             pol.prevent_disk_sleep,
-            "Disk Awake",
+            NotchMsg::OptDiskAwake.text(lang),
         );
         style_sleep_opt_btn(
             self.ivars().opt_pomo_awake_btn.borrow().as_deref(),
             pol.auto_awake_during_pomodoro,
-            "On Focus",
+            NotchMsg::OptOnFocus.text(lang),
         );
         let trig_count = pol.trigger_apps.len();
         let trig_label = if let Some(active_name) = caff.active_trigger_app_name() {
             let short: String = active_name.chars().take(10).collect();
             short
         } else if trig_count > 0 {
-            format!("Apps ({trig_count})")
+            format_trigger_apps_count(trig_count, lang)
         } else {
-            "App Trigger".to_string()
+            NotchMsg::OptAppTrigger.text(lang).to_string()
         };
         style_sleep_opt_btn(
             self.ivars().opt_app_trigger_btn.borrow().as_deref(),
@@ -3976,8 +4105,8 @@ impl FeatherNotchController {
 
     fn sync_volume_widgets_for_key(&self, app_key: &str, pref: VolumePref) {
         if let Some(slider) = self.ivars().detail_vol_slider.borrow().as_ref() {
-            if slider.app_key() == app_key {
-                slider.sync_pref(pref);
+            if slider.tag_str() == app_key {
+                sync_volume_slider(slider, pref);
                 if let Some(btn) = self.ivars().detail_mute_btn.borrow().as_ref() {
                     style_volume_mute_button(btn, pref);
                 }
@@ -3988,7 +4117,7 @@ impl FeatherNotchController {
         }
         for row in self.ivars().list_row_widgets.borrow().iter() {
             if row.bundle_id == app_key {
-                row.slider.sync_pref(pref);
+                sync_volume_slider(&row.slider, pref);
                 style_volume_mute_button(&row.mute_btn, pref);
                 style_volume_percent_label(&row.pct_lbl, pref);
             }
@@ -3998,10 +4127,10 @@ impl FeatherNotchController {
     fn sync_all_volume_widgets(&self) {
         let bridge = self.ivars().volume_bridge.borrow();
         if let Some(slider) = self.ivars().detail_vol_slider.borrow().as_ref() {
-            let key = slider.app_key();
+            let key = slider.tag_str();
             if !key.is_empty() {
                 let pref = bridge.get(&key);
-                slider.sync_pref(pref);
+                sync_volume_slider(slider, pref);
                 if let Some(btn) = self.ivars().detail_mute_btn.borrow().as_ref() {
                     style_volume_mute_button(btn, pref);
                 }
@@ -4012,7 +4141,7 @@ impl FeatherNotchController {
         }
         for row in self.ivars().list_row_widgets.borrow().iter() {
             let pref = bridge.get(&row.bundle_id);
-            row.slider.sync_pref(pref);
+            sync_volume_slider(&row.slider, pref);
             style_volume_mute_button(&row.mute_btn, pref);
             style_volume_percent_label(&row.pct_lbl, pref);
         }
@@ -4023,25 +4152,26 @@ impl FeatherNotchController {
         let media_visible = expanded && self.ivars().active_tab.get() == NotchTab::Media;
         let sources = self.visible_list_sources();
         let show_list = sources.len() >= 2 && self.ivars().detail_bundle_id.borrow().is_none();
+        let lang = tachyon_i18n::current_lang();
 
         // Update top-left tab pill (`‹ All (N)` / `‹ Back` when drilled into Detail Pane)
         if let Some(btn) = self.ivars().tab_media_btn.borrow().as_ref() {
             let pinned = self.ivars().detail_bundle_id.borrow();
             let live_count = sources.iter().filter(|s| s.is_playing).count();
             let title = if pinned.is_some() && sources.len() >= 2 {
-                format!("‹ All ({})", sources.len())
+                format_header_tab_all(sources.len(), lang)
             } else if pinned.is_some()
                 && sources.iter().any(|s| Some(&s.bundle_id) != pinned.as_ref())
             {
-                "‹ Back".to_string()
+                NotchMsg::TabBack.text(lang).to_string()
             } else if sources.len() >= 2 {
                 if live_count == 0 {
-                    format!("Paused ({})", sources.len())
+                    format_header_tab_paused(sources.len(), lang)
                 } else {
-                    format!("Media ({})", sources.len())
+                    format_header_tab_media_count(sources.len(), lang)
                 }
             } else {
-                "Media".to_string()
+                NotchMsg::TabMedia.text(lang).to_string()
             };
             btn.setTitle(&NSString::from_str(&title));
         }
@@ -4068,7 +4198,7 @@ impl FeatherNotchController {
             let t = if np.has_track() {
                 np.title.as_str()
             } else {
-                "Nothing Playing"
+                NotchMsg::NothingPlaying.text(lang)
             };
             lbl.setStringValue(&NSString::from_str(t));
         }
@@ -4076,7 +4206,7 @@ impl FeatherNotchController {
             let s = if np.has_track() {
                 np.subtitle()
             } else {
-                "Play in Music, Spotify, or Safari • Drop files anytime".to_string()
+                NotchMsg::NothingPlayingSubtitle.text(lang).to_string()
             };
             sub.setStringValue(&NSString::from_str(&s));
         }
@@ -4129,7 +4259,7 @@ impl FeatherNotchController {
 
         let has_dur = np.duration_secs > 1.0;
         let show_ax_hint =
-            np.source == MediaSource::WebApp && !has_dur && !media::is_accessibility_trusted();
+            np.source == MediaSource::WebApp && !has_dur && !tcc::is_accessibility_trusted();
         if let Some(hint) = self.ivars().ax_hint_btn.borrow().as_ref() {
             hint.setHidden(!show_ax_hint);
         }
@@ -4169,8 +4299,8 @@ impl FeatherNotchController {
         if let Some(slider) = self.ivars().detail_vol_slider.borrow().as_ref() {
             slider.setHidden(!has_vol_target);
             if has_vol_target {
-                slider.set_app_key(&np.bundle_id);
-                slider.sync_pref(pref);
+                slider.set_tag_str(&np.bundle_id);
+                sync_volume_slider(slider, pref);
             }
         }
         if let Some(lbl) = self.ivars().detail_vol_lbl.borrow().as_ref() {
@@ -4186,7 +4316,7 @@ impl FeatherNotchController {
         mtm: MainThreadMarker,
         sources: &[NowPlayingState],
     ) {
-        let needs_ax_banner = !media::is_accessibility_trusted()
+        let needs_ax_banner = !tcc::is_accessibility_trusted()
             && sources.iter().any(|s| {
                 matches!(
                     s.source,
@@ -4290,7 +4420,7 @@ impl FeatherNotchController {
             let sub_text = if st.is_playing {
                 st.list_subtitle()
             } else {
-                format!("Paused · {}", st.app_name)
+                format_list_paused_subtitle(&st.app_name, tachyon_i18n::current_lang())
             };
             let sub_lbl = make_label(
                 mtm,
@@ -4312,13 +4442,13 @@ impl FeatherNotchController {
             list_prev.set_app_key(&st.bundle_id);
             if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
                 &NSString::from_str("backward.end.fill"),
-                Some(&NSString::from_str("Previous track")),
+                Some(&NSString::from_str(NotchMsg::TransportPrev.t())),
             ) {
                 img.setTemplate(true);
                 list_prev.setImage(Some(&img));
             }
             list_prev.setContentTintColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.78)));
-            list_prev.setToolTip(Some(&NSString::from_str("Previous")));
+            list_prev.setToolTip(Some(&NSString::from_str(NotchMsg::TransportPrev.t())));
             unsafe {
                 list_prev.setTarget(Some(self));
                 list_prev.setAction(Some(sel!(onListPrevClicked:)));
@@ -4333,7 +4463,7 @@ impl FeatherNotchController {
             list_play.set_app_key(&st.bundle_id);
             list_play.set_selected(true);
             style_list_play_button(&list_play, st.is_playing);
-            list_play.setToolTip(Some(&NSString::from_str("Play / Pause")));
+            list_play.setToolTip(Some(&NSString::from_str(NotchMsg::TransportPlayPause.t())));
             unsafe {
                 list_play.setTarget(Some(self));
                 list_play.setAction(Some(sel!(onListPlayPauseClicked:)));
@@ -4348,13 +4478,13 @@ impl FeatherNotchController {
             list_next.set_app_key(&st.bundle_id);
             if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
                 &NSString::from_str("forward.end.fill"),
-                Some(&NSString::from_str("Next track")),
+                Some(&NSString::from_str(NotchMsg::TransportNext.t())),
             ) {
                 img.setTemplate(true);
                 list_next.setImage(Some(&img));
             }
             list_next.setContentTintColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.78)));
-            list_next.setToolTip(Some(&NSString::from_str("Next")));
+            list_next.setToolTip(Some(&NSString::from_str(NotchMsg::TransportNext.t())));
             unsafe {
                 list_next.setTarget(Some(self));
                 list_next.setAction(Some(sel!(onListNextClicked:)));
@@ -4370,14 +4500,14 @@ impl FeatherNotchController {
             );
             mute_btn.set_app_key(&st.bundle_id);
             style_volume_mute_button(&mute_btn, pref);
-            mute_btn.setToolTip(Some(&NSString::from_str("Mute / Unmute")));
+            mute_btn.setToolTip(Some(&NSString::from_str(NotchMsg::VolumeMuteTooltip.t())));
             unsafe {
                 mute_btn.setTarget(Some(self));
                 mute_btn.setAction(Some(sel!(onVolumeMuteClicked:)));
             }
             card.addSubview(&mute_btn);
 
-            let slider = NotchVolumeSlider::new(
+            let slider = make_notch_volume_slider(
                 mtm,
                 CGRect::new(CGPoint::new(256.0, 8.0), CGSize::new(106.0, 16.0)),
                 &st.bundle_id,
@@ -4386,7 +4516,7 @@ impl FeatherNotchController {
                 sel!(onVolumeSliderChanged:),
             );
             slider.setToolTip(Some(&NSString::from_str(
-                "Drag or scroll (0–150%). Double-click for 100%.",
+                NotchMsg::VolumeListSliderTooltip.t(),
             )));
             card.addSubview(&slider);
 
@@ -4411,14 +4541,14 @@ impl FeatherNotchController {
                 dismiss_btn.set_app_key(&st.bundle_id);
                 if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
                     &NSString::from_str("xmark"),
-                    Some(&NSString::from_str("Remove from list")),
+                    Some(&NSString::from_str(NotchMsg::RemovePausedApp.t())),
                 ) {
                     img.setTemplate(true);
                     dismiss_btn.setImage(Some(&img));
                 }
                 dismiss_btn
                     .setContentTintColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.45)));
-                dismiss_btn.setToolTip(Some(&NSString::from_str("Remove paused app from list")));
+                dismiss_btn.setToolTip(Some(&NSString::from_str(NotchMsg::RemovePausedApp.t())));
                 unsafe {
                     dismiss_btn.setTarget(Some(self));
                     dismiss_btn.setAction(Some(sel!(onDismissPausedCard:)));
@@ -4456,15 +4586,11 @@ impl FeatherNotchController {
             let banner = NotchHoverButton::new(
                 mtm,
                 CGRect::new(CGPoint::new(0.0, 2.0), CGSize::new(view_w, 22.0)),
-                8.0,
+                tokens::RADIUS_CONTROL,
             );
-            banner.setTitle(&NSString::from_str(
-                "Grant Accessibility for YT Music Art & Per-App Pause  →",
-            ));
+            banner.setTitle(&NSString::from_str(NotchMsg::EnableAxListBanner.t()));
             banner.setFont(Some(&NSFont::systemFontOfSize_weight(10.5, 0.2)));
-            banner.setContentTintColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
-                1.0, 0.78, 0.38, 0.94,
-            )));
+            banner.setContentTintColor(Some(&tokens::accent_amber()));
             banner.set_selected(true);
             unsafe {
                 banner.setTarget(Some(self));
@@ -4485,11 +4611,7 @@ impl FeatherNotchController {
         let count = items.len();
 
         if let Some(tab) = self.ivars().tab_shelf_btn.borrow().as_ref() {
-            let title = if count > 0 {
-                format!("Shelf ({count})")
-            } else {
-                "Shelf".to_string()
-            };
+            let title = format_header_tab_shelf(count, tachyon_i18n::current_lang());
             tab.setTitle(&NSString::from_str(&title));
         }
 
@@ -4659,11 +4781,12 @@ impl FeatherNotchController {
     fn show_options_menu(&self, mtm: MainThreadMarker) {
         let menu = NSMenu::new(mtm);
         menu.setAutoenablesItems(false);
+        let lang = tachyon_i18n::current_lang();
 
         let perm_hdr = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Permissions"),
+                &NSString::from_str(CommonMsg::Permissions.text(lang)),
                 None,
                 &NSString::from_str(""),
             )
@@ -4671,14 +4794,14 @@ impl FeatherNotchController {
         perm_hdr.setEnabled(false);
         menu.addItem(&perm_hdr);
 
-        let ax_ok = media::is_accessibility_trusted();
+        let ax_ok = tcc::is_accessibility_trusted();
         let ax_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
                 &NSString::from_str(if ax_ok {
-                    "✓ Accessibility (Web App Art / Miniplayer) — Granted"
+                    NotchMsg::MenuAccessibilityGranted.text(lang)
                 } else {
-                    "⚠ Accessibility (Web App Art / Miniplayer) — Open Settings…"
+                    NotchMsg::MenuAccessibilityNeeded.text(lang)
                 }),
                 Some(sel!(onOpenAccessibilityClicked:)),
                 &NSString::from_str(""),
@@ -4690,7 +4813,7 @@ impl FeatherNotchController {
         let auto_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("→ Automation (Music / Spotify / Browsers) — Open Settings…"),
+                &NSString::from_str(NotchMsg::MenuAutomation.text(lang)),
                 Some(sel!(onOpenAutomationClicked:)),
                 &NSString::from_str(""),
             )
@@ -4701,7 +4824,7 @@ impl FeatherNotchController {
         let notif_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("→ Notifications (Timer / Pomodoro Alerts) — Open Settings…"),
+                &NSString::from_str(NotchMsg::MenuNotifications.text(lang)),
                 Some(sel!(onOpenNotificationsClicked:)),
                 &NSString::from_str(""),
             )
@@ -4716,9 +4839,9 @@ impl FeatherNotchController {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
                 &NSString::from_str(if caff_on {
-                    "✓ Keep Awake (Caffeinate) — Turn Off"
+                    NotchMsg::MenuKeepAwakeTurnOff.text(lang)
                 } else {
-                    "Keep Awake (Caffeinate) — Turn On"
+                    NotchMsg::MenuKeepAwakeTurnOn.text(lang)
                 }),
                 Some(sel!(onCaffeinateHeaderClicked:)),
                 &NSString::from_str(""),
@@ -4730,7 +4853,7 @@ impl FeatherNotchController {
         let awake_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Sleep & Awake Options…"),
+                &NSString::from_str(NotchMsg::MenuSleepAwakeOptions.text(lang)),
                 Some(sel!(onMenuOpenAwakeClicked:)),
                 &NSString::from_str(""),
             )
@@ -4747,9 +4870,9 @@ impl FeatherNotchController {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
                 &NSString::from_str(if allow_disp {
-                    "Turn Off Screen Now (Keep Awake)"
+                    NotchMsg::MenuScreenOffEnabled.text(lang)
                 } else {
-                    "Turn Off Screen Now (Enable Allow Display Sleep first)"
+                    NotchMsg::MenuScreenOffDisabled.text(lang)
                 }),
                 if allow_disp {
                     Some(sel!(onSleepDisplayNowClicked:))
@@ -4768,7 +4891,7 @@ impl FeatherNotchController {
         let timer_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Timer / Pomodoro…"),
+                &NSString::from_str(NotchMsg::MenuTimerPomodoro.text(lang)),
                 Some(sel!(onMenuOpenTimerClicked:)),
                 &NSString::from_str(""),
             )
@@ -4781,7 +4904,7 @@ impl FeatherNotchController {
         let clear_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Clear Shelf"),
+                &NSString::from_str(NotchMsg::MenuClearShelf.text(lang)),
                 Some(sel!(onClearShelfClicked:)),
                 &NSString::from_str(""),
             )
@@ -4792,7 +4915,7 @@ impl FeatherNotchController {
         let ad_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("AirDrop Shelf Files…"),
+                &NSString::from_str(NotchMsg::MenuAirDropShelf.text(lang)),
                 Some(sel!(onAirDropShelfClicked:)),
                 &NSString::from_str(""),
             )
@@ -4802,10 +4925,49 @@ impl FeatherNotchController {
 
         menu.addItem(&NSMenuItem::separatorItem(mtm));
 
+        // Bilingual Language submenu (System / English / 日本語) with native checkmarks
+        let lang_parent = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc(),
+                &NSString::from_str(CommonMsg::Language.text(lang)),
+                None,
+                &NSString::from_str(""),
+            )
+        };
+        let lang_submenu = NSMenu::new(mtm);
+        lang_submenu.setAutoenablesItems(false);
+        let cur_pref = tachyon_i18n::current_pref();
+        for (pref, title, tag) in [
+            (
+                LanguagePref::System,
+                CommonMsg::LanguageSystem.text(lang),
+                0isize,
+            ),
+            (LanguagePref::En, CommonMsg::LanguageEn.text(lang), 1isize),
+            (LanguagePref::Ja, CommonMsg::LanguageJa.text(lang), 2isize),
+        ] {
+            let item = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    mtm.alloc(),
+                    &NSString::from_str(title),
+                    Some(sel!(onLanguagePrefSelected:)),
+                    &NSString::from_str(""),
+                )
+            };
+            item.setTag(tag);
+            item.setState(if cur_pref == pref { 1 } else { 0 });
+            unsafe { item.setTarget(Some(self)) };
+            lang_submenu.addItem(&item);
+        }
+        lang_parent.setSubmenu(Some(&lang_submenu));
+        menu.addItem(&lang_parent);
+
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+
         let quit_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Quit FeatherNotch"),
+                &NSString::from_str(NotchMsg::MenuQuit.text(lang)),
                 Some(sel!(onQuitClicked:)),
                 &NSString::from_str("q"),
             )
@@ -4985,27 +5147,28 @@ fn style_list_play_button(btn: &NotchHoverButton, is_playing: bool) {
 }
 
 fn style_volume_mute_button(btn: &NotchHoverButton, pref: VolumePref) {
-    let sym = if pref.muted || pref.volume < 0.005 {
+    let eff = pref.effective_gain();
+    let sym = if eff < 0.005 {
         "speaker.slash.fill"
-    } else if pref.volume < 0.45 {
+    } else if eff < 0.45 {
         "speaker.wave.1.fill"
-    } else if pref.volume <= 1.02 {
+    } else if eff <= 1.02 {
         "speaker.wave.2.fill"
     } else {
         "speaker.wave.3.fill"
     };
     if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
         &NSString::from_str(sym),
-        Some(&NSString::from_str("Toggle Mute")),
+        Some(&NSString::from_str(NotchMsg::VolumeMuteTooltip.t())),
     ) {
         img.setTemplate(true);
         btn.setImage(Some(&img));
         btn.setTitle(&NSString::from_str(""));
     }
     let tint = if pref.muted {
-        NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.45, 0.45, 0.95)
-    } else if pref.volume > 1.01 {
-        NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.78, 0.36, 0.95)
+        tokens::accent_coral()
+    } else if eff > 1.01 {
+        tokens::accent_amber()
     } else {
         NSColor::colorWithCalibratedWhite_alpha(1.0, 0.65)
     };
@@ -5013,17 +5176,18 @@ fn style_volume_mute_button(btn: &NotchHoverButton, pref: VolumePref) {
 }
 
 fn style_volume_percent_label(lbl: &NSTextField, pref: VolumePref) {
-    let pct = (pref.volume * 100.0).round() as i32;
+    let eff = pref.effective_gain();
+    let pct = (eff * 100.0).round() as i32;
     let text = if pref.muted {
-        "Mute".to_string()
+        NotchMsg::VolumeMutedShort.t().to_string()
     } else {
         format!("{pct}%")
     };
     lbl.setStringValue(&NSString::from_str(&text));
     let color = if pref.muted {
-        NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.48, 0.48, 0.90)
+        tokens::accent_coral()
     } else if pct > 100 {
-        NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.78, 0.36, 0.95)
+        tokens::accent_amber()
     } else if pct < 100 {
         NSColor::whiteColor()
     } else {
@@ -5292,24 +5456,6 @@ fn make_transport_btn(
     btn
 }
 
-fn make_label(
-    mtm: MainThreadMarker,
-    text: &str,
-    frame: CGRect,
-    font: Retained<NSFont>,
-    color: Retained<NSColor>,
-) -> Retained<NSTextField> {
-    let lbl = NSTextField::initWithFrame(mtm.alloc(), frame);
-    lbl.setStringValue(&NSString::from_str(text));
-    lbl.setBezeled(false);
-    lbl.setDrawsBackground(false);
-    lbl.setEditable(false);
-    lbl.setSelectable(false);
-    lbl.setFont(Some(&font));
-    lbl.setTextColor(Some(&color));
-    lbl
-}
-
 fn fmt_time(secs: f64) -> String {
     let s = secs.max(0.0).round() as u64;
     format!("{}:{:02}", s / 60, s % 60)
@@ -5340,23 +5486,24 @@ fn next_focus_sub_tab(cur: TimerSubTab, forward: bool) -> TimerSubTab {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn shortcut_hint_for_tab(tab: NotchTab, sub_tab: TimerSubTab) -> &'static str {
+fn shortcut_hint_for_tab_lang(
+    tab: NotchTab,
+    sub_tab: TimerSubTab,
+    lang: ResolvedLang,
+) -> &'static str {
     match tab {
-        NotchTab::Media => "Tab / ⇧Tab Tabs  ·  Space Play/Pause  ·  Esc Close",
+        NotchTab::Media => NotchMsg::HintMedia.text(lang),
         NotchTab::Timer => match sub_tab {
-            TimerSubTab::Timer => {
-                "Tab / ⇧Tab Tabs  ·  ⌃Tab / ⌥Tab Sub  ·  Space Start  ·  R Reset"
-            }
-            TimerSubTab::Pomodoro => {
-                "Tab / ⇧Tab Tabs  ·  ⌃Tab / ⌥Tab Sub  ·  Space Start  ·  S Skip  ·  R Reset"
-            }
-            TimerSubTab::Awake => {
-                "Tab / ⇧Tab Tabs  ·  ⌃Tab / ⌥Tab Sub  ·  Space Toggle  ·  Esc Close"
-            }
+            TimerSubTab::Timer => NotchMsg::HintTimer.text(lang),
+            TimerSubTab::Pomodoro => NotchMsg::HintPomodoro.text(lang),
+            TimerSubTab::Awake => NotchMsg::HintAwake.text(lang),
         },
-        NotchTab::Shelf => "Tab / ⇧Tab Tabs  ·  Esc Close",
+        NotchTab::Shelf => NotchMsg::HintShelf.text(lang),
     }
+}
+
+fn shortcut_hint_for_tab(tab: NotchTab, sub_tab: TimerSubTab) -> &'static str {
+    shortcut_hint_for_tab_lang(tab, sub_tab, tachyon_i18n::current_lang())
 }
 
 fn match_notch_key_action(
@@ -5794,7 +5941,9 @@ mod tests {
             match_notch_key_action(NotchTab::Shelf, TimerSubTab::Timer, 53, false, false, false, false, ""),
             Some(NotchKeyAction::Close)
         );
-        // Subtle shortcut hints match active top tab & Focus sub-tab
+        // Subtle shortcut hints match active top tab & Focus sub-tab (both EN & JA)
+        let _lock = crate::i18n::I18N_TEST_LOCK.lock().unwrap();
+        tachyon_i18n::set_current_pref(LanguagePref::En);
         assert!(shortcut_hint_for_tab(NotchTab::Media, TimerSubTab::Timer).contains("Tab / ⇧Tab"));
         assert!(
             shortcut_hint_for_tab(NotchTab::Timer, TimerSubTab::Awake).contains("⌃Tab / ⌥Tab")
@@ -5803,5 +5952,14 @@ mod tests {
             shortcut_hint_for_tab(NotchTab::Timer, TimerSubTab::Pomodoro).contains("S Skip")
         );
         assert!(shortcut_hint_for_tab(NotchTab::Shelf, TimerSubTab::Timer).contains("Esc Close"));
+
+        assert!(
+            shortcut_hint_for_tab_lang(NotchTab::Timer, TimerSubTab::Pomodoro, ResolvedLang::Ja)
+                .contains("S スキップ")
+        );
+        assert!(
+            shortcut_hint_for_tab_lang(NotchTab::Shelf, TimerSubTab::Timer, ResolvedLang::Ja)
+                .contains("Esc 閉じる")
+        );
     }
 }

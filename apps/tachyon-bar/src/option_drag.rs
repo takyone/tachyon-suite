@@ -11,6 +11,7 @@ use objc2_app_kit::{
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::NSObject;
 use objc2_quartz_core::CATransaction;
+use tachyon_ui::tokens;
 
 use crate::accessibility::{self, LiveHitResult, RunningAppSnapshot};
 use crate::native_hider::{diag_log, AppIdentity};
@@ -108,13 +109,12 @@ impl DragGhostWindow {
         let body = NSView::initWithFrame(mtm.alloc(), rect);
         body.setWantsLayer(true);
         if let Some(layer) = body.layer() {
-            layer.setCornerRadius(12.0);
+            layer.setCornerRadius(tokens::RADIUS_CARD);
             layer.setMasksToBounds(true);
-            let bg = NSColor::colorWithSRGBRed_green_blue_alpha(0.11, 0.13, 0.18, 0.88).CGColor();
+            let bg = tokens::srgb_color(tokens::RGB_BG_CARD, 0.90).CGColor();
             layer.setBackgroundColor(Some(&bg));
             layer.setBorderWidth(1.5);
-            let border =
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.36, 0.86, 1.0, 0.85).CGColor();
+            let border = tokens::srgb_color(tokens::RGB_ACCENT_CYAN, 0.85).CGColor();
             layer.setBorderColor(Some(&border));
         }
 
@@ -171,13 +171,13 @@ impl DragGhostWindow {
             CATransaction::setDisableActions(true);
             let (bg, border) = if ready {
                 (
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.08, 0.22, 0.18, 0.92).CGColor(),
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.24, 0.92, 0.66, 0.95).CGColor(),
+                    tokens::srgb_color(tokens::RGB_BG_OBSIDIAN, 0.94).CGColor(),
+                    tokens::accent_green().CGColor(),
                 )
             } else {
                 (
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.11, 0.13, 0.18, 0.88).CGColor(),
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.36, 0.86, 1.0, 0.82).CGColor(),
+                    tokens::srgb_color(tokens::RGB_BG_CARD, 0.90).CGColor(),
+                    tokens::srgb_color(tokens::RGB_ACCENT_CYAN, 0.82).CGColor(),
                 )
             };
             layer.setBackgroundColor(Some(&bg));

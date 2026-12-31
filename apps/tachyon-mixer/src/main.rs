@@ -1,8 +1,8 @@
 mod config;
 mod coreaudio;
 mod dsp;
+mod i18n;
 mod process;
-mod slider;
 mod tap_engine;
 mod ui;
 
@@ -10,6 +10,8 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 
 fn main() {
+    tachyon_i18n::init_from_disk();
+
     if std::env::args().any(|a| a == "--list") {
         let dev = coreaudio::default_output_device();
         match dev {
@@ -32,10 +34,10 @@ fn main() {
         return;
     }
 
-    let mtm = MainThreadMarker::new().expect("FeatherMixer must run on the main thread");
+    let mtm = MainThreadMarker::new().expect("TachyonMixer must run on the main thread");
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
-    let _controller = ui::FeatherMixerController::new(mtm);
+    let _controller = ui::TachyonMixerController::new(mtm);
     app.run();
 }

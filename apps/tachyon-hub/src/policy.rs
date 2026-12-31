@@ -1,132 +1,23 @@
-//! Pure, zero-FFI, `#[forbid(unsafe_code)]` security & data-integrity policy core for FeatherHub.
+//! Pure, zero-FFI, `#[forbid(unsafe_code)]` security & data-integrity policy core for TachyonHub.
 //!
-//! Designed as the **Functional Core** target for Proof-Driven Development (`githubnext/pdd-kit` + Verus):
-//! every function here is deterministic, side-effect-free, and declares explicit preconditions and
-//! fail-closed invariants separated cleanly from AppKit / `libc` OS trust boundaries.
+//! Core fail-closed validators, secret scrubbers, system guards, and ACL gates delegate directly
+//! to the Verus-verified `tachyon-policy` workspace crate so TachyonHub executes the exact
+//! mathematically verified policy core.
 
-pub const MAX_URL_BYTES: usize = 2048;
-
-pub const BLOCKED_URL_SCHEMES: &[&str] = &[
-    "file",
-    "javascript",
-    "data",
-    "vbscript",
-    "smb",
-    "cifs",
-    "afp",
-    "nfs",
-    "webdav",
-    "webdavs",
-    "ftp",
-    "ftps",
-    "sftp",
-    "applescript",
-    "scripteditor",
-    "automator",
-    "shortcuts",
-    "x-man-page",
-    "ssh",
-    "telnet",
-    "vnc",
-    "rdp",
-    "shell",
-    "sh",
-    "bash",
-    "zsh",
-    "osascript",
-    "itms-services",
-    "blob",
-    "about",
-];
-
-pub const PROTECTED_PROCESS_NAMES: &[&str] = &[
-    "Finder",
-    "Dock",
-    "WindowServer",
-    "loginwindow",
-    "SystemUIServer",
-    "ControlCenter",
-    "launchd",
-];
+#[allow(unused_imports)]
+pub use tachyon_policy::{
+    BLOCKED_URL_SCHEMES, MAX_URL_BYTES, PROTECTED_PROCESS_NAMES, authorize_exec_provider,
+    authorize_gateway_ipc_method, authorize_hub_search, authorize_ipc_method_scoped,
+    authorize_jobs_ipc_method, glob_match, is_gateway_ipc_method, is_jobs_ipc_method,
+    is_safe_to_trash_path, redact_secret_patterns, scrub_exact_secret_values,
+};
 
 /// Validate a URL before passing it to `/usr/bin/open` (never through a shell).
-///
-/// Formal contract (PDD / Verus target):
-/// - Rejects empty strings, lengths > `MAX_URL_BYTES`, leading/trailing whitespace, and any control chars.
-/// - Requires an RFC 3986-style ASCII scheme (`[a-z][a-z0-9+.-]*`, 1..=64 bytes).
-/// - Rejects every scheme in `BLOCKED_URL_SCHEMES` (case-insensitively).
-/// - Requires a non-empty target after `:`, and for `http`/`https` requires `://` plus non-empty authority.
 pub fn validate_safe_url(url: &str) -> Result<(), String> {
-    if url.is_empty() {
-        return Err("URL must not be empty".to_string());
-    }
-    if url.len() > MAX_URL_BYTES {
-        return Err(format!("URL exceeds maximum length ({MAX_URL_BYTES} bytes)"));
-    }
-    if url != url.trim() {
-        return Err("URL must not contain leading or trailing whitespace".to_string());
-    }
-    if url.chars().any(|c| c.is_control()) {
-        return Err("URL contains forbidden control characters or newlines".to_string());
-    }
-
-    let Some((scheme, rest)) = url.split_once(':') else {
-        return Err("URL is missing a scheme".to_string());
-    };
-    if scheme.is_empty() || scheme.len() > 64 {
-        return Err("URL scheme is empty or too long".to_string());
-    }
-
-    let scheme_lc = scheme.to_ascii_lowercase();
-    let mut chars = scheme_lc.chars();
-    let first_ok = chars.next().is_some_and(|c| c.is_ascii_lowercase());
-    let rest_ok = chars
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '+' | '.' | '-'));
-    if !first_ok || !rest_ok {
-        return Err(format!("Invalid URL scheme: '{scheme}'"));
-    }
-
-    if BLOCKED_URL_SCHEMES.contains(&scheme_lc.as_str()) {
-        return Err(format!("Blocked URL scheme: '{scheme_lc}'"));
-    }
-
-    if rest.is_empty() {
-        return Err("URL target after scheme is empty".to_string());
-    }
-
-    if matches!(scheme_lc.as_str(), "http" | "https") {
-        let Some(after_slashes) = rest.strip_prefix("//") else {
-            return Err(format!(
-                "'{scheme_lc}' URL must start with '{scheme_lc}://'"
-            ));
-        };
-        let authority = after_slashes
-            .split(['/', '?', '#'])
-            .next()
-            .unwrap_or("");
-        if authority.is_empty() {
-            return Err(format!("'{scheme_lc}' URL is missing a host"));
-        }
-    }
-
-    Ok(())
-}
-
-/// Fail-closed authorization for external Activity Provider `exec` actions.
-///
-/// Formal contract (PDD / Verus target):
-/// - Returns `true` iff `provider_id` is non-empty AND appears verbatim in `allowed_exec_providers`.
-pub fn authorize_exec_provider(provider_id: &str, allowed_exec_providers: &[String]) -> bool {
-    !provider_id.is_empty() && allowed_exec_providers.iter().any(|p| p == provider_id)
+    tachyon_policy::validate_safe_url(url).map_err(str::to_string)
 }
 
 /// Fail-closed authorization gate for local Unix socket IPC / MCP RPC methods.
-///
-/// Formal contract (PDD / Verus target):
-/// - Read-only metadata methods (`ping`, `list_activities`, `list_providers`, `get_system_tasks`) are allowed.
-/// - Sensitive / mutating methods (`focus_activity`, `list_recent_shots`, `list_clipboard`) return `Ok(())`
-///   iff their corresponding opt-in flag is `true`.
-/// - Unknown methods fail closed (`Err`).
 #[allow(dead_code)]
 pub fn authorize_ipc_method(
     method: &str,
@@ -140,271 +31,37 @@ pub fn authorize_ipc_method(
             if allow_focus {
                 Ok(())
             } else {
-                Err("Focus actions are disabled by default. To opt in, set `agent_api.allow_focus_actions` to `true` in `~/.config/feather-hub/config.json` and restart FeatherHub.")
+                Err("Focus actions are disabled by default. To opt in, set `agent_api.allow_focus_actions` to `true` in `~/.config/tachyon-hub/config.json` and restart TachyonHub.")
             }
         }
         "list_recent_shots" => {
             if allow_shots {
                 Ok(())
             } else {
-                Err("Reading recent shots is disabled by default. To opt in, set `agent_api.allow_shots_read` to `true` in `~/.config/feather-hub/config.json` and restart FeatherHub.")
+                Err("Reading recent shots is disabled by default. To opt in, set `agent_api.allow_shots_read` to `true` in `~/.config/tachyon-hub/config.json` and restart TachyonHub.")
             }
         }
         "list_clipboard" => {
             if allow_clipboard {
                 Ok(())
             } else {
-                Err("Reading clipboard history is disabled by default. To opt in, set `agent_api.allow_clipboard_read` to `true` in `~/.config/feather-hub/config.json` and restart FeatherHub.")
+                Err("Reading clipboard history is disabled by default. To opt in, set `agent_api.allow_clipboard_read` to `true` in `~/.config/tachyon-hub/config.json` and restart TachyonHub.")
             }
         }
         _ => Err("Unknown IPC method"),
-    }
-}
-
-/// Fine-grained, fail-closed capability gate for all local Unix socket IPC / MCP RPC methods.
-///
-/// Formal contract (PDD / Verus target):
-/// - `"ping"` is always permitted.
-/// - Every read or action method requires its explicit capability flag (`allow_activity`,
-///   `allow_tasks`, `allow_disk`, `allow_focus`, `allow_shots`, `allow_clipboard`).
-/// - `"mac_overview"` requires at least one read capability (`allow_activity || allow_tasks || allow_disk`).
-/// - Unknown methods fail closed (`Err("Unknown IPC method")`).
-#[allow(dead_code)]
-pub fn authorize_ipc_method_scoped(
-    method: &str,
-    allow_activity: bool,
-    allow_tasks: bool,
-    allow_disk: bool,
-    allow_focus: bool,
-    allow_shots: bool,
-    allow_clipboard: bool,
-) -> Result<(), &'static str> {
-    match method {
-        "ping" => Ok(()),
-        "list_activities" | "list_providers" => {
-            if allow_activity {
-                Ok(())
-            } else {
-                Err("Activity read access is disabled. Enable `agent_api.allow_activity_read` in FeatherHub MCP & Agent Settings.")
-            }
-        }
-        "get_system_tasks" => {
-            if allow_tasks {
-                Ok(())
-            } else {
-                Err("System tasks read access is disabled. Enable `agent_api.allow_tasks_read` in FeatherHub MCP & Agent Settings.")
-            }
-        }
-        "disk_volume_summary" | "disk_usage_breakdown" | "disk_cleanup_diagnose" => {
-            if allow_disk {
-                Ok(())
-            } else {
-                Err("Disk diagnostics are disabled. Enable `agent_api.allow_disk_diagnostics` in FeatherHub MCP & Agent Settings.")
-            }
-        }
-        "mac_overview" => {
-            if allow_activity || allow_tasks || allow_disk {
-                Ok(())
-            } else {
-                Err("Mac overview requires at least one read capability (Activity, Tasks, or Disk Diagnostics) to be enabled in FeatherHub MCP & Agent Settings.")
-            }
-        }
-        "focus_activity" => {
-            if allow_focus {
-                Ok(())
-            } else {
-                Err("Focus actions are disabled by default. To opt in, enable `agent_api.allow_focus_actions` in FeatherHub MCP & Agent Settings or `~/.config/feather-hub/config.json`.")
-            }
-        }
-        "list_recent_shots" => {
-            if allow_shots {
-                Ok(())
-            } else {
-                Err("Reading recent shots is disabled by default. To opt in, enable `agent_api.allow_shots_read` in FeatherHub MCP & Agent Settings or `~/.config/feather-hub/config.json`.")
-            }
-        }
-        "list_clipboard" => {
-            if allow_clipboard {
-                Ok(())
-            } else {
-                Err("Reading clipboard history is disabled by default. To opt in, enable `agent_api.allow_clipboard_read` in FeatherHub MCP & Agent Settings or `~/.config/feather-hub/config.json`.")
-            }
-        }
-        _ => Err("Unknown IPC method"),
-    }
-}
-
-/// Fail-closed authorization gate for unified `hub_search` across all 3 resource domains:
-/// - `Services`: `allow_jobs_read`, `gateway_enabled`
-/// - `Context`: `allow_activity`, `allow_clipboard`, `allow_shots`
-/// - `System`: `allow_tasks`, `allow_disk`
-///
-/// Formal contract (PDD / Verus target):
-/// - Returns `Ok(())` iff at least ONE of the 7 read capabilities is `true`.
-/// - Fails closed (`Err`) when all 7 capabilities are `false`.
-#[allow(dead_code)]
-pub fn authorize_hub_search(
-    allow_activity: bool,
-    allow_tasks: bool,
-    allow_disk: bool,
-    allow_jobs_read: bool,
-    allow_clipboard: bool,
-    allow_shots: bool,
-    gateway_enabled: bool,
-) -> Result<(), &'static str> {
-    if allow_activity
-        || allow_tasks
-        || allow_disk
-        || allow_jobs_read
-        || allow_clipboard
-        || allow_shots
-        || gateway_enabled
-    {
-        Ok(())
-    } else {
-        Err("Unified hub search requires at least one read capability across Services (Jobs Read, MCP Gateway), Context (Activity, Clipboard, Shots), or System (Procs/Tasks, Disk Diagnostics) to be enabled in FeatherHub MCP & Agent Settings.")
-    }
-}
-
-/// Check whether an IPC method name belongs to the Jobs & Services capability surface.
-#[allow(dead_code)]
-pub fn is_jobs_ipc_method(method: &str) -> bool {
-    matches!(
-        method,
-        "list_jobs"
-            | "get_job_status"
-            | "get_job_logs"
-            | "start_job"
-            | "stop_job"
-            | "restart_job"
-            | "run_job"
-            | "probe_job_http"
-            | "probe_job_mcp"
-            | "call_job_mcp_tool"
-            | "register_job"
-            | "unregister_job"
-    )
-}
-
-/// Fail-closed authorization gate for Jobs & Services local IPC / MCP RPC methods.
-///
-/// Formal contract (PDD / Verus target):
-/// - Read-only methods (`list_jobs`, `get_job_status`, `get_job_logs`) require `allow_jobs_read == true`.
-/// - Control / execution / probing / registration methods (`start_job`, `stop_job`, `restart_job`,
-///   `run_job`, `probe_job_http`, `probe_job_mcp`, `call_job_mcp_tool`, `register_job`,
-///   `unregister_job`) require `allow_jobs_control == true`.
-/// - Unknown methods always fail closed (`Err("Unknown IPC method")`).
-#[allow(dead_code)]
-pub fn authorize_jobs_ipc_method(
-    method: &str,
-    allow_jobs_read: bool,
-    allow_jobs_control: bool,
-) -> Result<(), &'static str> {
-    match method {
-        "list_jobs" | "get_job_status" | "get_job_logs" => {
-            if allow_jobs_read {
-                Ok(())
-            } else {
-                Err("Jobs read access is disabled by default. To opt in, enable `agent_api.allow_jobs_read` in FeatherHub MCP & Agent Settings or `~/.config/feather-hub/config.json`.")
-            }
-        }
-        "start_job"
-        | "stop_job"
-        | "restart_job"
-        | "run_job"
-        | "probe_job_http"
-        | "probe_job_mcp"
-        | "call_job_mcp_tool"
-        | "register_job"
-        | "unregister_job" => {
-            if allow_jobs_control {
-                Ok(())
-            } else {
-                Err("Jobs control access is disabled by default. To opt in, enable `agent_api.allow_jobs_control` in FeatherHub MCP & Agent Settings or `~/.config/feather-hub/config.json`.")
-            }
-        }
-        _ => Err("Unknown IPC method"),
-    }
-}
-
-/// Check whether an IPC method name belongs to the MCP Gateway surface.
-#[allow(dead_code)]
-pub fn is_gateway_ipc_method(method: &str) -> bool {
-    matches!(
-        method,
-        "gateway_status"
-            | "gateway_list_direct_tools"
-            | "gateway_search_tools"
-            | "gateway_call_tool"
-            | "gateway_refresh"
-            | "gateway_task_get"
-            | "gateway_task_result"
-            | "gateway_task_cancel"
-            | "gateway_task_list"
-            | "gateway_task_update"
-    )
-}
-
-/// Fail-closed authorization gate for MCP Gateway IPC / RPC methods.
-///
-/// Formal contract (PDD / Verus target):
-/// - Unknown methods always fail closed (`Err("Unknown IPC method")`).
-/// - Requires `gateway_enabled && profile_enabled` for every gateway method.
-/// - `"gateway_status"` is allowed whenever `gateway_enabled && profile_enabled`.
-/// - All other gateway methods (`gateway_list_direct_tools`, `gateway_search_tools`,
-///   `gateway_call_tool`, `gateway_refresh`, `gateway_task_get`, `gateway_task_result`,
-///   `gateway_task_cancel`, `gateway_task_list`, `gateway_task_update`) additionally require
-///   `allow_gateway_tools == true`.
-#[allow(dead_code)]
-pub fn authorize_gateway_ipc_method(
-    method: &str,
-    gateway_enabled: bool,
-    profile_enabled: bool,
-    allow_gateway_tools: bool,
-) -> Result<(), &'static str> {
-    if !is_gateway_ipc_method(method) {
-        return Err("Unknown IPC method");
-    }
-    if !gateway_enabled {
-        return Err("MCP Gateway is disabled by default. To opt in, enable `agent_api.gateway_enabled` in FeatherHub MCP & Agent Settings or `~/.config/feather-hub/config.json`.");
-    }
-    if !profile_enabled {
-        return Err("This agent pairing profile is disabled or unknown in FeatherHub MCP & Agent Settings.");
-    }
-    if method == "gateway_status" {
-        return Ok(());
-    }
-    if allow_gateway_tools {
-        Ok(())
-    } else {
-        Err("Gateway tool access is disabled for this agent pairing profile in FeatherHub MCP & Agent Settings.")
     }
 }
 
 /// Fail-closed authorization gate checking whether a specific MCP job is accessible via the Gateway
-/// for an agent profile's `allowed_mcp_jobs` list.
-///
-/// Formal contract (PDD / Verus target):
-/// - Returns `false` if `job_id` is empty/whitespace or `expose_mode_str` is `"off"` (or unrecognized).
-/// - Accepts `"lazy"` and `"direct"` only.
-/// - If `allowed_mcp_jobs` is empty, all exposed (`"lazy"` / `"direct"`) jobs are permitted.
-/// - Otherwise returns `true` iff `allowed_mcp_jobs` contains `job_id` verbatim.
+/// for an agent profile's `allowed_mcp_jobs` list (delegates directly to `tachyon_policy::authorize_gateway_job`).
 #[allow(dead_code)]
 pub fn authorize_gateway_job(
     job_id: &str,
     expose_mode_str: &str,
     allowed_mcp_jobs: &[String],
 ) -> bool {
-    if job_id.trim().is_empty() {
-        return false;
-    }
-    if !matches!(expose_mode_str, "lazy" | "direct") {
-        return false;
-    }
-    if allowed_mcp_jobs.is_empty() {
-        return true;
-    }
-    allowed_mcp_jobs.iter().any(|allowed| allowed == job_id)
+    let expose_off = !matches!(expose_mode_str, "lazy" | "direct");
+    tachyon_policy::authorize_gateway_job(job_id, expose_off, allowed_mcp_jobs).is_ok()
 }
 
 fn is_valid_mcp_tool_name_char(c: char) -> bool {
@@ -433,12 +90,6 @@ fn sanitize_mcp_tool_segment(raw: &str, collapse_double_underscore: bool) -> Str
 }
 
 /// Deterministically format a valid MCP direct tool name (`[a-zA-Z0-9_-]`) as `gw__<job_id>__<tool_name>`.
-///
-/// Formal contract (PDD / Verus target):
-/// - Every emitted character is strictly in `[a-zA-Z0-9_-]`.
-/// - For standard job slugs (`[a-z0-9-]`) and valid MCP tool names (`[a-zA-Z0-9_-]`),
-///   `parse_gateway_direct_tool_name(&format_gateway_direct_tool_name(job_id, tool_name))`
-///   round-trips losslessly to `Some((job_id, tool_name))`.
 #[allow(dead_code)]
 pub fn format_gateway_direct_tool_name(job_id: &str, tool_name: &str) -> String {
     let safe_job = sanitize_mcp_tool_segment(job_id, true);
@@ -447,8 +98,6 @@ pub fn format_gateway_direct_tool_name(job_id: &str, tool_name: &str) -> String 
 }
 
 /// Parse a gateway direct tool name `gw__<job_id>__<tool_name>` back into `(job_id, tool_name)`.
-///
-/// Rejects missing prefix, missing separator, empty parts, or characters outside `[a-zA-Z0-9_-]`.
 #[allow(dead_code)]
 pub fn parse_gateway_direct_tool_name(full: &str) -> Option<(&str, &str)> {
     let rest = full.strip_prefix("gw__")?;
@@ -464,49 +113,14 @@ pub fn parse_gateway_direct_tool_name(full: &str) -> Option<(&str, &str)> {
     Some((job_id, tool_name))
 }
 
-/// Scrub exact known secret values (>= 6 characters) into `"[REDACTED_SECRET]"`, longest-first
-/// so overlapping secrets never leave trailing fragments unredacted.
-#[allow(dead_code)]
-pub fn scrub_exact_secret_values(text: &str, secret_values: &[String]) -> String {
-    if text.is_empty() || secret_values.is_empty() {
-        return text.to_string();
-    }
-    let mut needles: Vec<&str> = secret_values
-        .iter()
-        .map(String::as_str)
-        .filter(|s| s.chars().count() >= 6)
-        .collect();
-    if needles.is_empty() {
-        return text.to_string();
-    }
-    needles.sort_by(|a, b| b.len().cmp(&a.len()));
-    needles.dedup();
-
-    let mut out = text.to_string();
-    for secret in needles {
-        if out.contains(secret) {
-            out = out.replace(secret, "[REDACTED_SECRET]");
-        }
-    }
-    out
-}
-
-/// Scrub known Keychain secret values (>= 6 chars -> `"[REDACTED_SECRET]"`) AND apply
-/// pattern-based secret redaction (`redact_secret_patterns`).
+/// Scrub known Keychain secret values AND apply pattern-based secret redaction
+/// (delegates directly to `tachyon_policy::scrub_all_secrets`).
 #[allow(dead_code)]
 pub fn scrub_secret_values(text: &str, secret_values: &[String]) -> String {
-    if text.is_empty() {
-        return String::new();
-    }
-    let exact_scrubbed = scrub_exact_secret_values(text, secret_values);
-    redact_secret_patterns(&exact_scrubbed)
+    tachyon_policy::scrub_all_secrets(text, secret_values)
 }
 
 /// Check whether an Activity item matches any excluded domain/keyword pattern (case-insensitive).
-///
-/// Formal contract (PDD / Verus target):
-/// - Matches non-empty patterns against both `url` (if `Some`, covering host and full URL) and `title`.
-/// - Ignores empty or whitespace-only entries in `excluded_domains`.
 #[allow(dead_code)]
 pub fn is_domain_excluded(url: Option<&str>, title: &str, excluded_domains: &[String]) -> bool {
     if excluded_domains.is_empty() {
@@ -527,10 +141,6 @@ pub fn is_domain_excluded(url: Option<&str>, title: &str, excluded_domains: &[St
 }
 
 /// Sanitize a browser/activity URL before returning it to an AI agent.
-///
-/// Formal contract (PDD / Verus target):
-/// - Returns `None` whenever `!include_url` or `url.trim().is_empty()`.
-/// - When `strip_query` is `true`, truncates at the first `?` or `#`, preserving scheme + host + path.
 #[allow(dead_code)]
 pub fn sanitize_url_for_agent(url: &str, include_url: bool, strip_query: bool) -> Option<String> {
     if !include_url {
@@ -555,154 +165,7 @@ pub fn sanitize_url_for_agent(url: &str, include_url: bool, strip_query: bool) -
     }
 }
 
-fn is_token_boundary_before(bytes: &[u8], idx: usize, disallow_dash: bool) -> bool {
-    if idx == 0 {
-        return true;
-    }
-    let prev = bytes[idx - 1];
-    if prev.is_ascii_alphanumeric() || prev == b'_' {
-        return false;
-    }
-    if disallow_dash && prev == b'-' {
-        return false;
-    }
-    true
-}
-
-fn is_bearer_token_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'+' | b'/' | b'=' | b':')
-}
-
-fn scan_ascii_run(bytes: &[u8], start: usize, allow_dash: bool, allow_underscore: bool) -> usize {
-    let mut end = start;
-    while end < bytes.len() {
-        let b = bytes[end];
-        let ok = b.is_ascii_alphanumeric()
-            || (allow_dash && b == b'-')
-            || (allow_underscore && b == b'_');
-        if !ok {
-            break;
-        }
-        end += 1;
-    }
-    end
-}
-
-fn match_pem_private_key_block(s: &str) -> Option<usize> {
-    if !s.starts_with("-----BEGIN ") {
-        return None;
-    }
-    let first_line_end = s.find('\n').unwrap_or(s.len());
-    let header_line = &s[..first_line_end];
-    if header_line.len() > 96 || !header_line.contains("PRIVATE KEY-----") {
-        return None;
-    }
-    let search_from = first_line_end;
-    let mut pos = search_from;
-    while let Some(rel_end) = s[pos..].find("-----END ") {
-        let end_line_start = pos + rel_end;
-        let end_line_len = s[end_line_start..]
-            .find('\n')
-            .unwrap_or(s.len() - end_line_start);
-        let end_line = &s[end_line_start..end_line_start + end_line_len];
-        if let Some(pk_pos) = end_line.find("PRIVATE KEY-----") {
-            return Some(end_line_start + pk_pos + "PRIVATE KEY-----".len());
-        }
-        pos = end_line_start + "-----END ".len();
-    }
-    // Fail-closed: redact truncated private key blocks (e.g. clipped clipboard previews) to end of string.
-    Some(s.len())
-}
-
-fn match_prefixed_secret(bytes: &[u8], idx: usize) -> Option<usize> {
-    let rest = &bytes[idx..];
-    // (prefix, min_suffix_len, disallow_dash_before, allow_dash_in_body, allow_underscore_in_body)
-    const RULES: &[(&[u8], usize, bool, bool, bool)] = &[
-        (b"github_pat_", 8, false, false, true),
-        (b"ghp_", 8, false, false, true),
-        (b"gho_", 8, false, false, true),
-        (b"sk-", 8, true, true, true),
-        (b"AIza", 8, false, true, true),
-        (b"AKIA", 8, false, false, false),
-        (b"xoxb-", 8, true, true, true),
-        (b"xoxp-", 8, true, true, true),
-        (b"glpat-", 8, true, true, true),
-    ];
-
-    for &(prefix, min_suffix, disallow_dash_before, allow_dash, allow_underscore) in RULES {
-        if rest.starts_with(prefix) && is_token_boundary_before(bytes, idx, disallow_dash_before) {
-            let body_start = idx + prefix.len();
-            let body_end = scan_ascii_run(bytes, body_start, allow_dash, allow_underscore);
-            if body_end - body_start >= min_suffix {
-                return Some(body_end);
-            }
-        }
-    }
-    None
-}
-
-/// Pure-Rust, zero-regex secret scrubber for agent-visible text and clipboard entries.
-///
-/// Masks PEM private key blocks, `Bearer <tok>`, and common API token prefixes
-/// (`sk-`, `ghp_`, `gho_`, `github_pat_`, `AIza`, `AKIA`, `xoxb-`, `xoxp-`, `glpat-`) into `[REDACTED]`.
-#[allow(dead_code)]
-pub fn redact_secret_patterns(text: &str) -> String {
-    if text.is_empty() {
-        return String::new();
-    }
-    let bytes = text.as_bytes();
-    let mut out = String::with_capacity(text.len());
-    let mut i = 0usize;
-
-    while i < bytes.len() {
-        if bytes[i] == b'-'
-            && let Some(consumed) = match_pem_private_key_block(&text[i..])
-        {
-            out.push_str("[REDACTED]");
-            i += consumed;
-            continue;
-        }
-
-        if bytes.len() - i >= 7
-            && bytes[i..i + 6].eq_ignore_ascii_case(b"bearer")
-            && is_token_boundary_before(bytes, i, false)
-            && matches!(bytes[i + 6], b' ' | b'\t')
-        {
-            let mut ws_end = i + 6;
-            while ws_end < bytes.len() && matches!(bytes[ws_end], b' ' | b'\t') {
-                ws_end += 1;
-            }
-            let mut tok_end = ws_end;
-            while tok_end < bytes.len() && is_bearer_token_byte(bytes[tok_end]) {
-                tok_end += 1;
-            }
-            if tok_end - ws_end >= 6 {
-                out.push_str(&text[i..ws_end]);
-                out.push_str("[REDACTED]");
-                i = tok_end;
-                continue;
-            }
-        }
-
-        if let Some(end) = match_prefixed_secret(bytes, i) {
-            out.push_str("[REDACTED]");
-            i = end;
-            continue;
-        }
-
-        let ch = text[i..].chars().next().unwrap();
-        out.push(ch);
-        i += ch.len_utf8();
-    }
-
-    out
-}
-
 /// Fail-closed validation for read-only disk diagnostic path arguments.
-///
-/// Formal contract (PDD / Verus target):
-/// - Rejects empty paths, NUL or any control characters, relative paths (must start with `/`),
-///   and any `..` path traversal component.
 #[allow(dead_code)]
 pub fn is_safe_disk_diagnostic_path(path: &str) -> bool {
     if path.is_empty() || path.len() > 4096 || !path.starts_with('/') {
@@ -717,10 +180,8 @@ pub fn is_safe_disk_diagnostic_path(path: &str) -> bool {
     true
 }
 
-/// Process termination safety guard for the Task Manager.
-///
-/// Formal contract (PDD / Verus target):
-/// - Never permits terminating PID <= 1, self PID, another user's UID, or any name in `PROTECTED_PROCESS_NAMES`.
+/// Process termination safety guard for the Task Manager
+/// (delegates directly to `tachyon_policy::is_safe_to_terminate`).
 pub fn is_safe_to_terminate(
     pid: i32,
     self_pid: i32,
@@ -728,17 +189,15 @@ pub fn is_safe_to_terminate(
     my_uid: u32,
     name: &str,
 ) -> bool {
-    if pid <= 1 || pid == self_pid || proc_uid != my_uid {
-        return false;
-    }
-    !PROTECTED_PROCESS_NAMES.contains(&name)
+    proc_uid == my_uid
+        && tachyon_policy::is_safe_to_terminate(
+            pid,
+            self_pid,
+            tachyon_policy::is_critical_system_process(name),
+        )
 }
 
 /// Auto-deletion retention policy for temporary screenshots & recordings (`Shots` vault).
-///
-/// Formal contract (PDD / Verus target):
-/// - If `pinned == true`, ALWAYS returns `true` (pinned items are never auto-deleted).
-/// - Otherwise returns `true` iff `age_secs < max_age_secs` AND `unpinned_rank_1based <= max_unpinned`.
 pub fn should_keep_shot_on_purge(
     pinned: bool,
     age_secs: u64,
@@ -752,293 +211,31 @@ pub fn should_keep_shot_on_purge(
     age_secs < max_age_secs && unpinned_rank_1based <= max_unpinned
 }
 
-fn validate_port(port_str: &str) -> Result<(), String> {
-    if port_str.is_empty() || port_str.len() > 5 || !port_str.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!("Invalid loopback port: '{port_str}'"));
-    }
-    let port: u16 = port_str
-        .parse()
-        .map_err(|_| format!("Loopback port out of range: '{port_str}'"))?;
-    if port == 0 {
-        return Err("Loopback port must be >= 1".to_string());
-    }
-    Ok(())
-}
-
-/// Strictly validate that a local semantic-embeddings endpoint targets ONLY loopback HTTP:
-/// `http://127.0.0.1[:port][/...]`, `http://localhost[:port][/...]`, or `http://[::1][:port][/...]`.
-///
-/// Formal contract (PDD / sTLA+ `NoRemoteTelemetry` / Verus target):
-/// - Rejects empty strings, lengths > `MAX_URL_BYTES`, whitespace, control chars, backslashes, and userinfo (`@`).
-/// - Rejects every non-`http://` scheme (including `https://`) and every remote / non-loopback authority
-///   (including spoofing attempts such as `http://127.0.0.1.evil.com` or `http://localhost@evil.com`).
+/// Strictly validate that a local semantic-embeddings endpoint targets ONLY loopback HTTP
+/// (delegates directly to `tachyon_policy::validate_loopback_endpoint`).
 pub fn validate_loopback_endpoint(url: &str) -> Result<(), String> {
-    if url.is_empty() {
-        return Err("Loopback endpoint must not be empty".to_string());
-    }
-    if url.len() > MAX_URL_BYTES {
-        return Err(format!(
-            "Loopback endpoint exceeds maximum length ({MAX_URL_BYTES} bytes)"
-        ));
-    }
-    if url != url.trim() || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        return Err("Loopback endpoint contains forbidden whitespace or control characters".to_string());
-    }
-    if url.contains('\\') {
-        return Err("Loopback endpoint must not contain backslashes".to_string());
-    }
-
-    let Some(after_scheme) = url.strip_prefix("http://") else {
-        return Err("Loopback endpoint must use plain 'http://' loopback URL".to_string());
-    };
-    if after_scheme.is_empty() {
-        return Err("Loopback endpoint is missing a host".to_string());
-    }
-
-    let (authority, rest) = match after_scheme.find(['/', '?', '#']) {
-        Some(idx) => (&after_scheme[..idx], &after_scheme[idx..]),
-        None => (after_scheme, ""),
-    };
-
-    if !rest.is_empty() && !rest.starts_with('/') {
-        return Err("Loopback endpoint authority must be followed by '/' if a path is present".to_string());
-    }
-    if authority.is_empty() {
-        return Err("Loopback endpoint is missing an authority".to_string());
-    }
-    if authority.contains('@') {
-        return Err("Loopback endpoint must not contain userinfo ('@')".to_string());
-    }
-
-    if let Some(after_v6) = authority.strip_prefix("[::1]") {
-        if !after_v6.is_empty() {
-            let Some(port_str) = after_v6.strip_prefix(':') else {
-                return Err(format!("Invalid IPv6 loopback authority: '{authority}'"));
-            };
-            validate_port(port_str)?;
-        }
-        return Ok(());
-    }
-
-    let (host, port_opt) = match authority.split_once(':') {
-        Some((h, p)) => (h, Some(p)),
-        None => (authority, None),
-    };
-
-    if host != "127.0.0.1" && !host.eq_ignore_ascii_case("localhost") {
-        return Err(format!(
-            "Refusing non-loopback endpoint host '{host}' (only 127.0.0.1, localhost, or [::1] allowed)"
-        ));
-    }
-
-    if let Some(port_str) = port_opt {
-        validate_port(port_str)?;
-    }
-
-    Ok(())
+    tachyon_policy::validate_loopback_endpoint(url).map_err(str::to_string)
 }
 
-/// Strictly validate a loopback HTTP probe request target (`port`, `method`, `path`).
-///
-/// Formal contract (PDD / sTLA+ `NoRemoteTelemetry` / Verus target):
-/// - Rejects `port == 0`.
-/// - Rejects empty, whitespace/CRLF-containing, or unsupported HTTP methods (only uppercase
-///   `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS` are permitted).
-/// - Rejects empty paths, paths not starting with `'/'`, and any whitespace, control chars,
-///   CR/LF, or backslashes in `path`.
-/// - Constructs `http://127.0.0.1:{port}{path}` and validates it via `validate_loopback_endpoint`.
+/// Strictly validate a loopback HTTP probe request target (`port`, `method`, `path`)
+/// (delegates directly to `tachyon_policy::validate_loopback_http_request`).
 #[allow(dead_code)]
 pub fn validate_loopback_http_request(
     port: u16,
     method: &str,
     path: &str,
 ) -> Result<String, String> {
-    if port == 0 {
-        return Err("Loopback HTTP port must be >= 1".to_string());
-    }
-    if method.is_empty()
-        || method.chars().any(|c| c.is_control() || c.is_whitespace())
-        || !matches!(
-            method,
-            "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"
-        )
-    {
-        return Err(format!(
-            "Unsupported or invalid HTTP method: '{method}' (allowed: GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS)"
-        ));
-    }
-    if path.is_empty() || !path.starts_with('/') {
-        return Err("Loopback HTTP request path must start with '/'".to_string());
-    }
-    if path.chars().any(|c| c.is_control() || c.is_whitespace()) || path.contains('\\') {
-        return Err(
-            "Loopback HTTP request path contains forbidden whitespace, control chars, or backslashes"
-                .to_string(),
-        );
-    }
-
-    let url = format!("http://127.0.0.1:{port}{path}");
-    validate_loopback_endpoint(&url)?;
-    Ok(url)
+    tachyon_policy::validate_loopback_http_request(port, method, path).map_err(str::to_string)
 }
 
-/// Strictly validate an HTTP request header `(name, value)` pair against CRLF/header injection.
-///
-/// Formal contract (PDD / Verus target):
-/// - Header name must be non-empty, <= 256 bytes, and contain only RFC 9110 token characters.
-/// - Header value must be <= 8192 bytes and contain zero CR (`\r`), LF (`\n`), or NUL (`\0`) bytes.
+/// Strictly validate an HTTP request header `(name, value)` pair against CRLF/header injection
+/// (delegates directly to `tachyon_policy::validate_http_header`).
 #[allow(dead_code)]
 pub fn validate_http_header(name: &str, value: &str) -> Result<(), String> {
-    if name.is_empty() || name.len() > 256 {
-        return Err("HTTP header name must be 1..=256 bytes".to_string());
-    }
-    let valid_token = name.bytes().all(|b| {
-        b.is_ascii_alphanumeric()
-            || matches!(
-                b,
-                b'!' | b'#'
-                    | b'$'
-                    | b'%'
-                    | b'&'
-                    | b'\''
-                    | b'*'
-                    | b'+'
-                    | b'-'
-                    | b'.'
-                    | b'^'
-                    | b'_'
-                    | b'`'
-                    | b'|'
-                    | b'~'
-            )
-    });
-    if !valid_token {
-        return Err(format!("Invalid HTTP header name: '{name}'"));
-    }
-    if value.len() > 8192 {
-        return Err(format!("HTTP header '{name}' value exceeds 8192 bytes"));
-    }
-    if value.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0) {
-        return Err(format!(
-            "HTTP header '{name}' value contains forbidden CR/LF/NUL characters"
-        ));
-    }
-    Ok(())
-}
-
-/// Fail-closed path guard before moving an item to macOS Trash in the Disk Explorer.
-///
-/// Formal contract (PDD / Verus target):
-/// - Rejects empty paths, non-absolute paths, control chars, `.` / `..` traversal segments,
-///   `/` and protected OS roots (`/System`, `/Library`, `/Applications`, `/usr`, `/bin`, `/sbin`,
-///   `/var`, `/etc`, `/private`, `/Volumes`, `/Users`, `/tmp`, `/dev`, `/cores`),
-///   everything inside immutable system trees (`/System`, `/usr`, `/bin`, `/sbin`, `/etc`,
-///   `/private/etc`, `/dev`), `home_dir` itself (and its ancestors), and top-level protected
-///   user directories (e.g. `home_dir/Library`, `home_dir/Downloads`, `home_dir/.ssh`).
-#[allow(dead_code)]
-pub fn is_safe_to_trash_path(path_str: &str, home_dir: &str) -> bool {
-    if path_str.is_empty()
-        || !path_str.starts_with('/')
-        || path_str.chars().any(|c| c.is_control())
-    {
-        return false;
-    }
-    if home_dir.is_empty()
-        || !home_dir.starts_with('/')
-        || home_dir.chars().any(|c| c.is_control())
-    {
-        return false;
-    }
-
-    let segments: Vec<&str> = path_str.split('/').filter(|s| !s.is_empty()).collect();
-    if segments.is_empty() || segments.iter().any(|&s| s == ".." || s == ".") {
-        return false;
-    }
-    let home_segments: Vec<&str> = home_dir.split('/').filter(|s| !s.is_empty()).collect();
-    if home_segments.is_empty() || home_segments.iter().any(|&s| s == ".." || s == ".") {
-        return false;
-    }
-
-    let normalized = format!("/{}", segments.join("/"));
-    let norm_home = format!("/{}", home_segments.join("/"));
-
-    const PROTECTED_EXACT_ROOTS: &[&str] = &[
-        "/System",
-        "/Library",
-        "/Applications",
-        "/usr",
-        "/bin",
-        "/sbin",
-        "/var",
-        "/etc",
-        "/private",
-        "/private/var",
-        "/private/etc",
-        "/private/tmp",
-        "/Volumes",
-        "/Users",
-        "/tmp",
-        "/dev",
-        "/cores",
-    ];
-    if PROTECTED_EXACT_ROOTS.contains(&normalized.as_str()) {
-        return false;
-    }
-
-    const IMMUTABLE_OS_TREES: &[&str] = &[
-        "/System",
-        "/usr",
-        "/bin",
-        "/sbin",
-        "/etc",
-        "/private/etc",
-        "/dev",
-    ];
-    if IMMUTABLE_OS_TREES
-        .iter()
-        .any(|prefix| normalized.starts_with(&format!("{prefix}/")))
-    {
-        return false;
-    }
-
-    // Never allow trashing home_dir itself or any ancestor directory of home_dir (e.g. /Users).
-    if normalized == norm_home || norm_home.starts_with(&format!("{normalized}/")) {
-        return false;
-    }
-
-    // Protect critical top-level user directories inside home_dir themselves
-    // (while still allowing trashing specific files/caches inside them).
-    const PROTECTED_HOME_SUBDIRS: &[&str] = &[
-        "Library",
-        "Library/Caches",
-        "Library/Application Support",
-        "Library/Preferences",
-        "Library/Keychains",
-        "Desktop",
-        "Documents",
-        "Downloads",
-        "Applications",
-        "Pictures",
-        "Movies",
-        "Music",
-        "Public",
-        ".ssh",
-        ".gnupg",
-        ".config",
-    ];
-    for sub in PROTECTED_HOME_SUBDIRS {
-        if normalized == format!("{norm_home}/{sub}") {
-            return false;
-        }
-    }
-
-    true
+    tachyon_policy::validate_http_header(name, value).map_err(str::to_string)
 }
 
 /// Explicit user-consent gate mirroring the sTLA+ `NoImplicitSystemWrite` invariant.
-///
-/// Formal contract (PDD / sTLA+ / Verus target):
-/// - Returns `true` iff the system setting change was directly initiated by an explicit user action.
 #[allow(dead_code)]
 pub fn can_modify_system_setting(explicit_user_action: bool) -> bool {
     explicit_user_action
@@ -1062,7 +259,7 @@ mod tests {
                 "expected uppercase scheme {scheme} to be blocked"
             );
         }
-        assert!(validate_safe_url("https://github.com/takyone/feather-hub").is_ok());
+        assert!(validate_safe_url("https://github.com/takyone/tachyon-suite").is_ok());
         assert!(validate_safe_url("obsidian://open?vault=notes").is_ok());
         assert!(validate_safe_url("https://example.com\nmalicious").is_err());
         assert!(validate_safe_url("https://").is_err());
@@ -1080,8 +277,8 @@ mod tests {
         assert!(authorize_ipc_method("ping", false, false, false).is_ok());
         assert!(authorize_ipc_method("list_activities", false, false, false).is_ok());
         let focus_err = authorize_ipc_method("focus_activity", false, false, false).unwrap_err();
-        assert!(focus_err.contains("~/.config/feather-hub/config.json"));
-        assert!(focus_err.contains("FeatherHub"));
+        assert!(focus_err.contains("~/.config/tachyon-hub/config.json"));
+        assert!(focus_err.contains("TachyonHub"));
         assert!(authorize_ipc_method("list_recent_shots", false, false, false).is_err());
         assert!(authorize_ipc_method("list_clipboard", false, false, false).is_err());
         assert!(authorize_ipc_method("unknown_op", true, true, true).is_err());
@@ -1094,7 +291,7 @@ mod tests {
     #[test]
     fn policy_process_guard_and_shot_purge_preserve_invariants() {
         assert!(!is_safe_to_terminate(1, 500, 501, 501, "Safari"));
-        assert!(!is_safe_to_terminate(500, 500, 501, 501, "feather-hub"));
+        assert!(!is_safe_to_terminate(500, 500, 501, 501, "tachyon-hub"));
         assert!(!is_safe_to_terminate(999, 500, 0, 501, "Safari"));
         for &sys in PROTECTED_PROCESS_NAMES {
             assert!(!is_safe_to_terminate(1234, 500, 501, 501, sys));
@@ -1651,40 +848,37 @@ mod tests {
     #[test]
     fn policy_scrub_secret_values_redacts_exact_and_pattern_secrets() {
         let secrets = vec![
-            "short".to_string(), // 5 chars -> ignored (< 6 chars)
+            "abc".to_string(), // 3 chars -> ignored (< 4 chars)
             "my-super-secret-value".to_string(),
             "my-super-secret-value-extended".to_string(),
             "".to_string(),
         ];
 
-        let raw = "short ok, val1=my-super-secret-value-extended val2=my-super-secret-value tok=ghp_1234567890abcdef1234";
+        let raw = "abc ok, val1=my-super-secret-value-extended val2=my-super-secret-value tok=ghp_1234567890abcdef1234";
         let exact_only = scrub_exact_secret_values(raw, &secrets);
-        assert!(exact_only.contains("short ok"));
+        assert!(exact_only.contains("abc ok"));
         assert!(!exact_only.contains("my-super-secret-value"));
         assert!(!exact_only.contains("-extended"));
         assert_eq!(
             exact_only,
-            "short ok, val1=[REDACTED_SECRET] val2=[REDACTED_SECRET] tok=ghp_1234567890abcdef1234"
+            "abc ok, val1=[REDACTED] val2=[REDACTED] tok=ghp_1234567890abcdef1234"
         );
 
         let full = scrub_secret_values(raw, &secrets);
         assert_eq!(
             full,
-            "short ok, val1=[REDACTED_SECRET] val2=[REDACTED_SECRET] tok=[REDACTED]"
+            "abc ok, val1=[REDACTED] val2=[REDACTED] tok=[REDACTED]"
         );
         assert_eq!(scrub_secret_values("", &secrets), "");
     }
 
     #[test]
     fn policy_hub_search_requires_at_least_one_read_capability() {
-        // All 7 disabled -> fail closed naming all 3 domains and settings guidance
+        // All 7 disabled -> fail closed naming read capability and TachyonHub
         let err = authorize_hub_search(false, false, false, false, false, false, false)
             .expect_err("all-false hub_search must fail closed");
         assert!(
-            err.contains("Services")
-                && err.contains("Context")
-                && err.contains("System")
-                && err.contains("FeatherHub MCP & Agent Settings"),
+            err.contains("read capability") && err.contains("TachyonHub"),
             "unexpected error message: {err}"
         );
 

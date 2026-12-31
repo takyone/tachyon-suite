@@ -1,9 +1,14 @@
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use tachyon_core::fs_safe::write_private_file_atomic;
+use tachyon_core::paths::{
+    TachyonApp, app_config_dir, app_support_dir, ensure_app_support_migrated,
+    ensure_hub_config_migrated,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SemanticConfig {
@@ -243,13 +248,13 @@ pub struct FeatherHubConfig {
     /// Maximum unpinned temporary screenshots kept in the ephemeral vault.
     #[serde(default = "default_screenshot_max_items")]
     pub screenshot_max_items: usize,
-    /// Opt-in: redirect macOS native `⌘⇧5` / `⌘⇧4` / `⌘⇧3` screenshots & recordings into FeatherHub.
+    /// Opt-in: redirect macOS native `⌘⇧5` / `⌘⇧4` / `⌘⇧3` screenshots & recordings into TachyonHub.
     #[serde(default)]
     pub capture_macos_handoff: bool,
     /// Opt-in: automatically run offline Apple Vision OCR when opening the Screenshot Editor (default: false).
     #[serde(default)]
     pub auto_ocr_shots: bool,
-    /// Extra script directories (supports standard `@raycast.*` / `@featherhub.*` metadata headers and plain executable scripts).
+    /// Extra script directories (supports standard `@raycast.*` / `@tachyonhub.*` / `@featherhub.*` metadata headers and plain executable scripts).
     #[serde(default)]
     pub script_dirs: Vec<String>,
     /// Optional local semantic embeddings boost (off by default).
@@ -334,90 +339,11 @@ impl Default for FeatherHubConfig {
 }
 
 pub fn config_dir() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-    PathBuf::from(home).join(".config").join("feather-hub")
+    app_config_dir(TachyonApp::Hub)
 }
 
-fn legacy_config_dir() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-    PathBuf::from(home).join(".config").join("feather-cast")
-}
-
-/// Non-destructively migrate legacy `~/.config/feather-cast` data into `~/.config/feather-hub`
-/// on first launch so existing users lose zero settings, frecency, scripts, providers, or media.
-fn migrate_legacy_config_dir(legacy_dir: &Path, new_dir: &Path) {
-    if new_dir.exists() {
-        return;
-    }
-    let Ok(meta) = fs::symlink_metadata(legacy_dir) else {
-        return;
-    };
-    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-        return;
-    }
-    if fs::create_dir_all(new_dir).is_err() {
-        return;
-    }
-
-    for file_name in [
-        "config.json",
-        "frecency.json",
-        "clipboard.json",
-        "shots.json",
-    ] {
-        let src = legacy_dir.join(file_name);
-        let dst = new_dir.join(file_name);
-        copy_regular_file_if_exists(&src, &dst);
-    }
-
-    for sub_name in ["scripts", "providers", "shots", "clipboard_images"] {
-        let src = legacy_dir.join(sub_name);
-        let dst = new_dir.join(sub_name);
-        copy_dir_tree_no_symlinks(&src, &dst);
-    }
-}
-
-fn copy_regular_file_if_exists(src: &Path, dst: &Path) {
-    let Ok(meta) = fs::symlink_metadata(src) else {
-        return;
-    };
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-        return;
-    }
-    if let Some(parent) = dst.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let _ = fs::copy(src, dst);
-}
-
-fn copy_dir_tree_no_symlinks(src: &Path, dst: &Path) {
-    let Ok(meta) = fs::symlink_metadata(src) else {
-        return;
-    };
-    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-        return;
-    }
-    if fs::create_dir_all(dst).is_err() {
-        return;
-    }
-    let Ok(entries) = fs::read_dir(src) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let src_path = entry.path();
-        let Ok(ent_meta) = fs::symlink_metadata(&src_path) else {
-            continue;
-        };
-        if ent_meta.file_type().is_symlink() {
-            continue;
-        }
-        let dst_path = dst.join(entry.file_name());
-        if ent_meta.file_type().is_dir() {
-            copy_dir_tree_no_symlinks(&src_path, &dst_path);
-        } else if ent_meta.file_type().is_file() {
-            let _ = fs::copy(&src_path, &dst_path);
-        }
-    }
+pub fn hub_support_dir() -> PathBuf {
+    app_support_dir(TachyonApp::Hub)
 }
 
 pub fn config_path() -> PathBuf {
@@ -440,31 +366,21 @@ pub fn shots_store_path() -> PathBuf {
     config_dir().join("shots.json")
 }
 
-/// Declarative Jobs registry store (`~/.config/feather-hub/jobs.json`).
+/// Declarative Jobs registry store (`~/.config/tachyon-hub/jobs.json`).
 #[allow(dead_code)]
 pub fn jobs_store_path() -> PathBuf {
     config_dir().join("jobs.json")
 }
 
-/// Managed job log directory (`~/Library/Application Support/FeatherHub/job_logs`).
+/// Managed job log directory (`~/Library/Application Support/TachyonHub/job_logs`).
 #[allow(dead_code)]
 pub fn job_logs_dir() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-    PathBuf::from(home)
-        .join("Library")
-        .join("Application Support")
-        .join("FeatherHub")
-        .join("job_logs")
+    hub_support_dir().join("job_logs")
 }
 
 /// Standard non-dot inbox folder for macOS native `⌘⇧5` / `⌘⇧4` / `⌘⇧3` handoff.
 pub fn capture_inbox_dir() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-    PathBuf::from(home)
-        .join("Library")
-        .join("Application Support")
-        .join("FeatherHub")
-        .join("Inbox")
+    hub_support_dir().join("Inbox")
 }
 
 pub fn frecency_path() -> PathBuf {
@@ -475,22 +391,17 @@ pub fn embeddings_cache_path() -> PathBuf {
     config_dir().join("embeddings_cache.json")
 }
 
-/// Directory for external Activity Provider JSON snapshots (`~/.config/feather-hub/providers`).
+/// Directory for external Activity Provider JSON snapshots (`~/.config/tachyon-hub/providers`).
 #[allow(dead_code)]
 pub fn providers_dir() -> PathBuf {
     config_dir().join("providers")
 }
 
-/// Local Unix domain socket path for FeatherHub's Agent IPC/MCP server
-/// (`~/Library/Application Support/FeatherHub/ipc.sock`).
+/// Local Unix domain socket path for TachyonHub's Agent IPC/MCP server
+/// (`~/Library/Application Support/TachyonHub/ipc.sock`).
 #[allow(dead_code)]
 pub fn ipc_socket_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-    PathBuf::from(home)
-        .join("Library")
-        .join("Application Support")
-        .join("FeatherHub")
-        .join("ipc.sock")
+    hub_support_dir().join("ipc.sock")
 }
 
 pub fn expand_tilde(raw: &str) -> PathBuf {
@@ -504,12 +415,9 @@ pub fn expand_tilde(raw: &str) -> PathBuf {
 
 impl FeatherHubConfig {
     pub fn load() -> Self {
-        let dir = config_dir();
-        if !dir.exists() {
-            migrate_legacy_config_dir(&legacy_config_dir(), &dir);
-        }
-        let _ = fs::create_dir_all(&dir);
-        let path = config_path();
+        let dir = ensure_hub_config_migrated();
+        let _ = ensure_app_support_migrated(TachyonApp::Hub);
+        let path = dir.join("config.json");
         if let Ok(text) = fs::read_to_string(&path) {
             if let Ok(cfg) = serde_json::from_str::<Self>(&text) {
                 return cfg;
@@ -521,10 +429,8 @@ impl FeatherHubConfig {
     }
 
     pub fn save(&self) {
-        let dir = config_dir();
-        let _ = fs::create_dir_all(&dir);
         if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(config_path(), json);
+            let _ = write_private_file_atomic(&config_path(), json.as_bytes());
         }
     }
 }
@@ -549,9 +455,8 @@ impl FrecencyStore {
     }
 
     pub fn save(&self) {
-        let _ = fs::create_dir_all(config_dir());
         if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(frecency_path(), json);
+            let _ = write_private_file_atomic(&frecency_path(), json.as_bytes());
         }
     }
 
@@ -776,50 +681,60 @@ mod tests {
     fn providers_inbox_and_ipc_socket_paths_match_expected_locations() {
         let p_dir = providers_dir();
         assert_eq!(p_dir, config_dir().join("providers"));
-        assert!(p_dir.ends_with(".config/feather-hub/providers"));
+        assert!(p_dir.ends_with(".config/tachyon-hub/providers"));
 
         let inbox = capture_inbox_dir();
-        assert!(inbox.ends_with("Library/Application Support/FeatherHub/Inbox"));
+        assert!(inbox.ends_with("Library/Application Support/TachyonHub/Inbox"));
 
         let sock = ipc_socket_path();
-        assert!(sock.ends_with("Library/Application Support/FeatherHub/ipc.sock"));
+        assert!(sock.ends_with("Library/Application Support/TachyonHub/ipc.sock"));
     }
 
     #[test]
-    fn migrates_legacy_feather_cast_config_without_data_loss() {
+    fn migrates_legacy_feather_hub_and_feather_cast_config_without_data_loss() {
         use std::os::unix::fs::symlink;
+        use tachyon_core::paths::migrate_legacy_dir_once;
 
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let root = std::env::temp_dir().join(format!(
-            "feather_hub_migrate_test_{}_{}",
+            "tachyon_hub_migrate_test_{}_{}",
             std::process::id(),
             nanos
         ));
-        let legacy = root.join("feather-cast");
-        let target = root.join("feather-hub");
+        let legacy_hub = root.join("feather-hub");
+        let legacy_cast = root.join("feather-cast");
+        let target = root.join("tachyon-hub");
 
-        fs::create_dir_all(legacy.join("scripts")).unwrap();
-        fs::create_dir_all(legacy.join("providers")).unwrap();
-        fs::create_dir_all(legacy.join("shots")).unwrap();
-        fs::create_dir_all(legacy.join("clipboard_images")).unwrap();
+        fs::create_dir_all(legacy_hub.join("scripts")).unwrap();
+        fs::create_dir_all(legacy_hub.join("providers")).unwrap();
+        fs::create_dir_all(legacy_cast.join("shots")).unwrap();
+        fs::create_dir_all(legacy_cast.join("clipboard_images")).unwrap();
 
-        fs::write(legacy.join("config.json"), r#"{"launcher_hotkey":"cmd+space"}"#).unwrap();
-        fs::write(legacy.join("frecency.json"), r#"{"entries":{}}"#).unwrap();
-        fs::write(legacy.join("clipboard.json"), r#"[]"#).unwrap();
-        fs::write(legacy.join("shots.json"), r#"[]"#).unwrap();
-        fs::write(legacy.join("scripts/hello.sh"), "#!/bin/sh\necho hi\n").unwrap();
-        fs::write(legacy.join("providers/demo.json"), r#"{"ok":true}"#).unwrap();
-        fs::write(legacy.join("shots/s1.png"), b"png-bytes").unwrap();
-        fs::write(legacy.join("clipboard_images/c1.png"), b"img-bytes").unwrap();
+        fs::write(legacy_hub.join("config.json"), r#"{"launcher_hotkey":"cmd+space"}"#).unwrap();
+        fs::write(legacy_hub.join("ipc.sock"), b"stale-sock").unwrap();
+        fs::write(legacy_cast.join("config.json"), r#"{"launcher_hotkey":"option+space"}"#).unwrap();
+        fs::write(legacy_cast.join("frecency.json"), r#"{"entries":{}}"#).unwrap();
+        fs::write(legacy_cast.join("clipboard.json"), r#"[]"#).unwrap();
+        fs::write(legacy_cast.join("shots.json"), r#"[]"#).unwrap();
+        fs::write(legacy_hub.join("scripts/hello.sh"), "#!/bin/sh\necho hi\n").unwrap();
+        fs::write(legacy_hub.join("providers/demo.json"), r#"{"ok":true}"#).unwrap();
+        fs::write(legacy_cast.join("shots/s1.png"), b"png-bytes").unwrap();
+        fs::write(legacy_cast.join("clipboard_images/c1.png"), b"img-bytes").unwrap();
 
         let outside = root.join("outside.txt");
         fs::write(&outside, b"secret").unwrap();
-        symlink(&outside, legacy.join("scripts/evil_link.sh")).unwrap();
+        symlink(&outside, legacy_hub.join("scripts/evil_link.sh")).unwrap();
 
-        migrate_legacy_config_dir(&legacy, &target);
+        let migrated = migrate_legacy_dir_once(
+            &target,
+            &[legacy_hub.clone(), legacy_cast.clone()],
+            &["ipc.sock"],
+        )
+        .expect("lossless migration succeeds");
+        assert!(migrated >= 8);
 
         assert_eq!(
             fs::read_to_string(target.join("config.json")).unwrap(),
@@ -838,14 +753,21 @@ mod tests {
             fs::read(target.join("clipboard_images/c1.png")).unwrap(),
             b"img-bytes"
         );
-        // Symlinks must NOT be copied during migration
+        // Stale ipc.sock and symlinks must NOT be copied during migration
+        assert!(!target.join("ipc.sock").exists());
         assert!(!target.join("scripts/evil_link.sh").exists());
-        // Legacy dir remains intact (non-destructive copy)
-        assert!(legacy.join("config.json").is_file());
+        // Legacy dirs remain intact (non-destructive copy)
+        assert!(legacy_hub.join("config.json").is_file());
 
-        // Subsequent migration is a no-op once target exists
+        // Subsequent migration never clobbers existing files
         fs::write(target.join("config.json"), r#"{"launcher_hotkey":"option+space"}"#).unwrap();
-        migrate_legacy_config_dir(&legacy, &target);
+        let migrated_again = migrate_legacy_dir_once(
+            &target,
+            &[legacy_hub, legacy_cast],
+            &["ipc.sock"],
+        )
+        .expect("idempotent second migration");
+        assert_eq!(migrated_again, 0);
         assert_eq!(
             fs::read_to_string(target.join("config.json")).unwrap(),
             r#"{"launcher_hotkey":"option+space"}"#

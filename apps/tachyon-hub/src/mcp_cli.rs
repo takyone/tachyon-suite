@@ -1698,7 +1698,7 @@ fn execute_cli_command(cmd: CliCommand) -> i32 {
             0
         }
         CliCommand::Version => {
-            println!("fhub {}", env!("CARGO_PKG_VERSION"));
+            println!("tyhub {}", env!("CARGO_PKG_VERSION"));
             0
         }
         CliCommand::McpStdio { profile } => run_mcp_stdio_server(profile.as_deref()),
@@ -1994,7 +1994,7 @@ fn execute_cli_command(cmd: CliCommand) -> i32 {
                 Err(err) if is_ipc_unavailable(&err) => {
                     if !json {
                         eprintln!(
-                            "Note: FeatherHub.app is not running — showing local jobs registry & port probes."
+                            "Note: TachyonHub.app is not running — showing local jobs registry & port probes."
                         );
                     }
                     let val = build_local_jobs_list_json(kind.as_deref(), probe_ports);
@@ -2030,7 +2030,7 @@ fn execute_cli_command(cmd: CliCommand) -> i32 {
             Err(err) if is_ipc_unavailable(&err) => {
                 if !json {
                     eprintln!(
-                        "Note: FeatherHub.app is not running — showing local job config & port probe."
+                        "Note: TachyonHub.app is not running — showing local job config & port probe."
                     );
                 }
                 match build_local_job_status_json(&id, probe_port) {
@@ -2067,7 +2067,7 @@ fn execute_cli_command(cmd: CliCommand) -> i32 {
                 Err(err) if is_ipc_unavailable(&err) => {
                     if !json {
                         eprintln!(
-                            "Note: FeatherHub.app is not running — reading local job log file directly."
+                            "Note: TachyonHub.app is not running — reading local job log file directly."
                         );
                     }
                     match build_local_job_logs_json(&id, requested) {
@@ -2729,7 +2729,7 @@ fn execute_job_register_cli(payload: Value, json_out: bool) -> i32 {
         Err(err) if is_ipc_unavailable(&err) => {
             if !json_out {
                 eprintln!(
-                    "Note: FeatherHub.app is not running — registering job directly in local jobs.json."
+                    "Note: TachyonHub.app is not running — registering job directly in local jobs.json."
                 );
             }
             match register_job_locally_in(&payload, &jobs::jobs_store_path()) {
@@ -2767,7 +2767,7 @@ fn execute_job_unregister_cli(id: &str, json_out: bool) -> i32 {
         Err(err) if is_ipc_unavailable(&err) => {
             if !json_out {
                 eprintln!(
-                    "Note: FeatherHub.app is not running — removing job directly from local jobs.json."
+                    "Note: TachyonHub.app is not running — removing job directly from local jobs.json."
                 );
             }
             match unregister_job_locally_in(id, &jobs::jobs_store_path()) {
@@ -2800,7 +2800,7 @@ fn enrich_gateway_clients(raw_clients: Vec<Value>) -> Vec<Value> {
             if let Some(obj) = c.as_object_mut() {
                 obj.insert(
                     "setup_command".to_string(),
-                    Value::String(format!("fhub --mcp --profile {name}")),
+                    Value::String(format!("tyhub --mcp --profile {name}")),
                 );
             }
             c
@@ -2857,7 +2857,7 @@ fn execute_gateway_clients_cli(json_out: bool) -> i32 {
         Err(err) if is_ipc_unavailable(&err) => {
             if !json_out {
                 eprintln!(
-                    "Note: FeatherHub.app is not running — reading registered clients from local config.json."
+                    "Note: TachyonHub.app is not running — reading registered clients from local config.json."
                 );
             }
             let cfg = FeatherHubConfig::load();
@@ -2954,7 +2954,7 @@ fn resolve_effective_policy_with_source(
                 }
                 let fallback = GatewayPolicyDocument::from_agent_api_config(&cfg.agent_api);
                 let note = format!(
-                    "Warning: {} failed validation — falling back to policy synthesized from config.json (run `fhub gateway policy validate` for diagnostics).",
+                    "Warning: {} failed validation — falling back to policy synthesized from config.json (run `tyhub gateway policy validate` for diagnostics).",
                     policy_path.display()
                 );
                 return (
@@ -3102,9 +3102,9 @@ fn apply_gateway_policy_text_to(
         .unwrap_or_else(gateway_policy::gateway_policy_schema_path);
 
     let reload_hint = if hub_running {
-        "FeatherHub.app is running — reload MCP & Agent Settings or restart FeatherHub.app so the active IPC daemon picks up the updated policy."
+        "TachyonHub.app is running — reload MCP & Agent Settings or restart TachyonHub.app so the active IPC daemon picks up the updated policy."
     } else {
-        "Takes effect immediately on next FeatherHub.app startup."
+        "Takes effect immediately on next TachyonHub.app startup."
     };
 
     let json_val = json!({
@@ -3268,7 +3268,7 @@ fn execute_gateway_policy_validate_cli(
             Err(err) => {
                 if file.is_none() && !target_path.exists() {
                     eprintln!(
-                        "error: {err}\nHint: run `fhub gateway policy show > '{}'` to generate an initial policy file.",
+                        "error: {err}\nHint: run `tyhub gateway policy show > '{}'` to generate an initial policy file.",
                         target_path.display()
                     );
                 } else {
@@ -3402,17 +3402,17 @@ fn execute_gateway_policy_check_cli(
 fn help_text() -> String {
     format!(
         "\
-FeatherHub {} — Local macOS Launcher, Activity Hub, Disk Diagnostics, CLI & MCP Server
+TachyonHub {} — Local macOS Launcher, Activity Hub, Disk Diagnostics, CLI & MCP Server
 
 USAGE:
-  fhub                                         Launch GUI menu bar app
-  fhub status [--json]                         Check running FeatherHub IPC daemon
-  fhub ping [--json]                           Alias for status
-  fhub overview [--json]                       Compact Mac snapshot (disk, CPU/RAM, activity)
-  fhub --help                                  Show this help message
+  tyhub                                         Launch GUI menu bar app
+  tyhub status [--json]                         Check running TachyonHub IPC daemon
+  tyhub ping [--json]                           Alias for status
+  tyhub overview [--json]                       Compact Mac snapshot (disk, CPU/RAM, activity)
+  tyhub --help                                  Show this help message
 
 Unified Search:
-  fhub search [query...] [OPTIONS]             Unified hybrid search across services/, context/, and system/
+  tyhub search [query...] [OPTIONS]             Unified hybrid search across services/, context/, and system/
       -s, --scope <services|context|system>    Filter by 3-domain scope (repeatable, comma-separated)
       -k, --kind <kind>                        Filter kind: service, mcp_tool, activity, clipboard, shot, proc, disk (alias: task)
       -n, --limit <n>                          Max results (default 15, up to 50)
@@ -3420,17 +3420,17 @@ Unified Search:
       --json                                   Print JSON output
 
 Services (Jobs & MCP Gateway):
-  fhub jobs list [OPTIONS]                     List configured Jobs, Servers, MCPs & Cron tasks
+  tyhub jobs list [OPTIONS]                     List configured Jobs, Servers, MCPs & Cron tasks
       --kind <server|mcp|cron|one_shot>        Filter by job kind
       --no-probe                               Skip loopback port checks
       --json                                   Print JSON output
-  fhub jobs status <id> [--no-probe] [--json]  Show job definition & live runtime status
-  fhub jobs logs <id> [--lines <n>] [--json]   Show recent log output (default 100, max 500)
-  fhub jobs start <id> [--json]                Start a managed Server or MCP job (opt-in)
-  fhub jobs stop <id> [--json]                 Stop a running job / port listener (opt-in)
-  fhub jobs restart <id> [--json]              Restart a managed job (opt-in)
-  fhub jobs run [--json] <id> [args...]        Run a One-Shot/Cron job or start a service (opt-in)
-  fhub jobs test <id> [OPTIONS]                Test local Server (HTTP) or MCP server (opt-in)
+  tyhub jobs status <id> [--no-probe] [--json]  Show job definition & live runtime status
+  tyhub jobs logs <id> [--lines <n>] [--json]   Show recent log output (default 100, max 500)
+  tyhub jobs start <id> [--json]                Start a managed Server or MCP job (opt-in)
+  tyhub jobs stop <id> [--json]                 Stop a running job / port listener (opt-in)
+  tyhub jobs restart <id> [--json]              Restart a managed job (opt-in)
+  tyhub jobs run [--json] <id> [args...]        Run a One-Shot/Cron job or start a service (opt-in)
+  tyhub jobs test <id> [OPTIONS]                Test local Server (HTTP) or MCP server (opt-in)
       --method <GET|POST|...>                  HTTP method (default GET)
       --path </health>                         Loopback HTTP path (default job health_path)
       --body '<json>'                          HTTP request body
@@ -3439,7 +3439,7 @@ Services (Jobs & MCP Gateway):
       --args '<json>'                          JSON object arguments for `--tool`
       --timeout <ms>                           Probe timeout in ms (max 12000)
       --json                                   Print JSON output
-  fhub jobs register [OPTIONS]                 Register or update a Job in jobs.json (opt-in via IPC, offline fallback)
+  tyhub jobs register [OPTIONS]                 Register or update a Job in jobs.json (opt-in via IPC, offline fallback)
       --title <TITLE>                          Job title (required unless --json / --stdin)
       --command <CMD>                          Shell command to run (required unless --json / --stdin)
       --kind <server|mcp|cron|one_shot>        Job kind (default: one_shot)
@@ -3455,68 +3455,68 @@ Services (Jobs & MCP Gateway):
       --icon <EMOJI>                           Custom emoji icon
       --icon-path <LOCAL_FILE>                 Custom local icon file (.svg/.png/.jpg/.webp/.icns/.app)
       --desc <TEXT>                            Short description
-      --keep-alive                             Keep managed service running on FeatherHub quit
+      --keep-alive                             Keep managed service running on TachyonHub quit
       --expose <off|lazy|direct>               MCP Gateway exposure mode (default: off)
       --standby                                Keep MCP server warm on standby in Gateway
       --json '<json>'                          Register from inline JSON object payload
       --stdin                                  Read JSON object payload from stdin
       --json-out                               Print JSON output (or bare --json when no payload)
-  fhub jobs unregister <id> [--json]           Stop (if running) and remove a Job from jobs.json
-  fhub gateway status [OPTIONS]                Show MCP Gateway servers, standby state & profile scope
+  tyhub jobs unregister <id> [--json]           Stop (if running) and remove a Job from jobs.json
+  tyhub gateway status [OPTIONS]                Show MCP Gateway servers, standby state & profile scope
       --profile <name>                         Agent pairing profile (default: default)
       --json                                   Print JSON output
-  fhub gateway clients [--json]                List registered AI clients, permissions & setup commands
-  fhub gateway tools [query] [OPTIONS]         Search exposed downstream MCP tools
+  tyhub gateway clients [--json]                List registered AI clients, permissions & setup commands
+  tyhub gateway tools [query] [OPTIONS]         Search exposed downstream MCP tools
       --server <id>                            Filter by downstream MCP server job ID or title
       --limit <n>                              Max tool hits (default 10, max 40)
       --profile <name>                         Agent pairing profile (default: default)
       --json                                   Print JSON output
-  fhub gateway call <server> <tool> [OPTIONS]  Call a downstream MCP tool through Gateway
+  tyhub gateway call <server> <tool> [OPTIONS]  Call a downstream MCP tool through Gateway
       --args '<json>'                          JSON object arguments for the downstream tool
       --profile <name>                         Agent pairing profile (default: default)
       --json                                   Print JSON output
-  fhub gateway refresh [job_id] [OPTIONS]      Refresh one MCP catalog or sync all standby servers
+  tyhub gateway refresh [job_id] [OPTIONS]      Refresh one MCP catalog or sync all standby servers
       --profile <name>                         Agent pairing profile (default: default)
       --json                                   Print JSON output
-  fhub gateway policy show [--json]            Print effective MCP Gateway ACL policy JSON
-  fhub gateway policy schema [--write]         Print JSON Schema (Draft 2020-12) or write gateway-policy.schema.json
-  fhub gateway policy validate [<file>|--stdin] [--json]
+  tyhub gateway policy show [--json]            Print effective MCP Gateway ACL policy JSON
+  tyhub gateway policy schema [--write]         Print JSON Schema (Draft 2020-12) or write gateway-policy.schema.json
+  tyhub gateway policy validate [<file>|--stdin] [--json]
                                                Validate a gateway policy with line/column diagnostics
-  fhub gateway policy apply <file|--stdin> [--json]
+  tyhub gateway policy apply <file|--stdin> [--json]
                                                Validate and atomically apply (0600) gateway-policy.json + sync config.json
-  fhub gateway policy check --client <name> --service <id> --tool <tool> [--policy <file>] [--json]
+  tyhub gateway policy check --client <name> --service <id> --tool <tool> [--policy <file>] [--json]
                                                Simulate IAM/Cedar tool access decision (ALLOW exit 0 / DENY exit 1)
 
 Context (Activity, Clipboard, Shots):
-  fhub activity list [OPTIONS]                 List live Mac activities
+  tyhub activity list [OPTIONS]                 List live Mac activities
       --provider <id|prefix>                   Filter by provider ID or prefix
       --state <attention|active|idle|done>     Filter by activity state
       --query <q>                              Case-insensitive text filter
       --limit <n>                              Max results (up to 100)
       --json                                   Print JSON output
-  fhub activity providers [--json]             List active Activity providers
-  fhub activity focus <id> [--json]            Focus an activity (opt-in)
-  fhub clipboard [OPTIONS]                     List recent text clipboard items (opt-in)
+  tyhub activity providers [--json]             List active Activity providers
+  tyhub activity focus <id> [--json]            Focus an activity (opt-in)
+  tyhub clipboard [OPTIONS]                     List recent text clipboard items (opt-in)
       --query <q>                              Case-insensitive text filter
       --limit <n>                              Max items (up to 30)
       --json                                   Print JSON output
-  fhub shots [--limit <n>] [--json]            List recent ephemeral shots (opt-in)
+  tyhub shots [--limit <n>] [--json]            List recent ephemeral shots (opt-in)
 
 System (Procs & Disk):
-  fhub procs [OPTIONS]                         Snapshot CPU & phys_footprint RAM (alias: `fhub tasks`)
+  tyhub procs [OPTIONS]                         Snapshot CPU & phys_footprint RAM (alias: `tyhub tasks`)
       --all                                    Include all processes (default: apps)
       --sort <memory|cpu|name>                 Sort order (default: memory)
       --limit <n>                              Max rows (up to 50)
       --json                                   Print JSON output
-  fhub disk summary [--json]                   Show Finder-accurate volume capacity & free space
-  fhub disk usage [path] [OPTIONS]             Inspect folder size breakdown (read-only)
+  tyhub disk summary [--json]                   Show Finder-accurate volume capacity & free space
+  tyhub disk usage [path] [OPTIONS]             Inspect folder size breakdown (read-only)
       --limit <n>                              Max entries (default 20, up to 50)
       --sort <size|modified|name>              Sort order (default: size)
       --json                                   Print JSON output
-  fhub disk diagnose [--json]                  Diagnose caches & reclaimable space (read-only)
+  tyhub disk diagnose [--json]                  Diagnose caches & reclaimable space (read-only)
 
 MCP Server:
-  fhub --mcp [--profile <name>]                Run MCP JSON-RPC 2.0 server over stdio
+  tyhub --mcp [--profile <name>]                Run MCP JSON-RPC 2.0 server over stdio
 
 SECURITY:
   IPC uses a local 0600 Unix domain socket with same-UID `getpeereid` verification:
@@ -3526,7 +3526,7 @@ SECURITY:
   Privacy filters (`respect_agent_visibility`, URL query stripping, domain exclusions,
   secret redaction) and opt-in capabilities (`allow_focus_actions`, `allow_shots_read`,
   `allow_clipboard_read`, `allow_jobs_read`, `allow_jobs_control`) are configurable in
-  FeatherHub → MCP & Agent Settings or `~/.config/feather-hub/config.json`.
+  TachyonHub → MCP & Agent Settings or `~/.config/tachyon-hub/config.json`.
 ",
         env!("CARGO_PKG_VERSION"),
         default_ipc_socket_path().display()
@@ -3554,7 +3554,7 @@ fn print_status_human(val: &Value) {
     let allow_jobs_read = perms["allow_jobs_read"].as_bool().unwrap_or(false);
     let allow_jobs_ctrl = perms["allow_jobs_control"].as_bool().unwrap_or(false);
     let gateway_enabled = perms["gateway_enabled"].as_bool().unwrap_or(false);
-    println!("FeatherHub v{version} (PID {pid}) — {protocol}");
+    println!("TachyonHub v{version} (PID {pid}) — {protocol}");
     println!("Socket: {}", default_ipc_socket_path().display());
     println!("Auth mode: Unix Socket (Local)");
     println!(
@@ -3667,7 +3667,7 @@ fn format_hub_search_human(val: &Value) -> String {
     };
 
     out.push_str(&format!(
-        "FeatherHub Search: \"{query}\" · {total} hit(s) [{header_scope}]\n"
+        "TachyonHub Search: \"{query}\" · {total} hit(s) [{header_scope}]\n"
     ));
 
     let results = val["results"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -4385,7 +4385,7 @@ fn format_gateway_clients_human(val: &Value) -> String {
         let setup_cmd = c["setup_command"]
             .as_str()
             .map(str::to_string)
-            .unwrap_or_else(|| format!("fhub --mcp --profile {name}"));
+            .unwrap_or_else(|| format!("tyhub --mcp --profile {name}"));
         out.push_str(&format!(
             "{:<16} {:<8} {:<8} {:<22} {:<18} {}\n",
             truncate_display(name, 16),
@@ -4508,12 +4508,12 @@ fn run_mcp_stdio_server(profile: Option<&str>) -> i32 {
                     },
                 ) && let Err(err) = writeln!(writer, "{out}").and_then(|_| writer.flush())
                 {
-                    eprintln!("featherhub-mcp stdout write error: {err}");
+                    eprintln!("tachyonhub-mcp stdout write error: {err}");
                     return 1;
                 }
             }
             Err(err) => {
-                eprintln!("featherhub-mcp stdin read error: {err}");
+                eprintln!("tachyonhub-mcp stdin read error: {err}");
                 return 1;
             }
         }
@@ -4602,7 +4602,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "hub_search",
-            "description": "Read-only unified hybrid search (BM25F + N-gram + Fuzzy + RRF) across FeatherHub's 3 resource domains: services/ (local Server/MCP/Cron/Script services + downstream Gateway MCP tools), context/ (live macOS activities, clipboard history, recent shots), and system/ (running procs + fast volume disk summary). Returns canonical fhub://{services,context,system}/... resource URIs, domain tags, and actionable action_hint metadata. Leave query empty for a priority-ranked discovery sweep.",
+            "description": "Read-only unified hybrid search (BM25F + N-gram + Fuzzy + RRF) across TachyonHub's 3 resource domains: services/ (local Server/MCP/Cron/Script services + downstream Gateway MCP tools), context/ (live macOS activities, clipboard history, recent shots), and system/ (running procs + fast volume disk summary). Returns canonical tyhub://{services,context,system}/... resource URIs, domain tags, and actionable action_hint metadata. Leave query empty for a priority-ranked discovery sweep.",
             "annotations": ro,
             "inputSchema": {
                 "type": "object",
@@ -4673,7 +4673,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "list_providers",
-            "description": "Read-only list of active FeatherHub Activity providers with total item, attention, and active counts plus staleness status.",
+            "description": "Read-only list of active TachyonHub Activity providers with total item, attention, and active counts plus staleness status.",
             "annotations": ro,
             "inputSchema": {
                 "type": "object",
@@ -4756,7 +4756,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "focus_activity",
-            "description": "Opt-in action: switch macOS focus to a live activity (window, browser tab, or provider item) by its ID. Disabled by default until enabled in FeatherHub → MCP & Agent Settings.",
+            "description": "Opt-in action: switch macOS focus to a live activity (window, browser tab, or provider item) by its ID. Disabled by default until enabled in TachyonHub → MCP & Agent Settings.",
             "annotations": focus_action_annotations(),
             "inputSchema": {
                 "type": "object",
@@ -4772,7 +4772,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "list_recent_shots",
-            "description": "Opt-in read: list recent ephemeral screenshots and screen recordings captured in FeatherHub, including file paths and dimensions. Disabled by default until enabled in FeatherHub → MCP & Agent Settings.",
+            "description": "Opt-in read: list recent ephemeral screenshots and screen recordings captured in TachyonHub, including file paths and dimensions. Disabled by default until enabled in TachyonHub → MCP & Agent Settings.",
             "annotations": ro,
             "inputSchema": {
                 "type": "object",
@@ -4789,7 +4789,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "list_clipboard",
-            "description": "Opt-in read: list recent text clipboard history entries from FeatherHub (with automatic secret redaction when enabled). Disabled by default until enabled in FeatherHub → MCP & Agent Settings.",
+            "description": "Opt-in read: list recent text clipboard history entries from TachyonHub (with automatic secret redaction when enabled). Disabled by default until enabled in TachyonHub → MCP & Agent Settings.",
             "annotations": ro,
             "inputSchema": {
                 "type": "object",
@@ -4810,7 +4810,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "list_jobs",
-            "description": "Opt-in read: list configured FeatherHub Jobs (One-Shot scripts, local Dev Servers, local MCP servers, and Cron tasks) with live process & port status. Never returns raw environment variable values (only env_keys). Disabled by default until `allow_jobs_read` is enabled in FeatherHub → MCP & Agent Settings.",
+            "description": "Opt-in read: list configured TachyonHub Jobs (One-Shot scripts, local Dev Servers, local MCP servers, and Cron tasks) with live process & port status. Never returns raw environment variable values (only env_keys). Disabled by default until `allow_jobs_read` is enabled in TachyonHub → MCP & Agent Settings.",
             "annotations": ro,
             "inputSchema": {
                 "type": "object",
@@ -4830,7 +4830,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "get_job_logs",
-            "description": "Opt-in read: read the recent output log tail for a configured FeatherHub job (with automatic secret redaction when enabled). Disabled by default until `allow_jobs_read` is enabled in FeatherHub → MCP & Agent Settings.",
+            "description": "Opt-in read: read the recent output log tail for a configured TachyonHub job (with automatic secret redaction when enabled). Disabled by default until `allow_jobs_read` is enabled in TachyonHub → MCP & Agent Settings.",
             "annotations": ro,
             "inputSchema": {
                 "type": "object",
@@ -4852,7 +4852,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "control_job",
-            "description": "Opt-in control: start, stop, restart, or run a configured local FeatherHub Job / Dev Server / MCP server by ID. Disabled by default until `allow_jobs_control` is enabled in FeatherHub → MCP & Agent Settings.",
+            "description": "Opt-in control: start, stop, restart, or run a configured local TachyonHub Job / Dev Server / MCP server by ID. Disabled by default until `allow_jobs_control` is enabled in TachyonHub → MCP & Agent Settings.",
             "annotations": job_ctrl,
             "inputSchema": {
                 "type": "object",
@@ -4878,7 +4878,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "probe_job",
-            "description": "Opt-in loopback test: probe a configured local Dev Server via loopback HTTP (127.0.0.1 / [::1] only) or inspect/call tools on a configured local MCP server (`mcp_tools` or `mcp_call`). Disabled by default until `allow_jobs_control` is enabled in FeatherHub → MCP & Agent Settings.",
+            "description": "Opt-in loopback test: probe a configured local Dev Server via loopback HTTP (127.0.0.1 / [::1] only) or inspect/call tools on a configured local MCP server (`mcp_tools` or `mcp_call`). Disabled by default until `allow_jobs_control` is enabled in TachyonHub → MCP & Agent Settings.",
             "annotations": job_ctrl,
             "inputSchema": {
                 "type": "object",
@@ -4931,7 +4931,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "register_job",
-            "description": "Opt-in management: register or update a declarative FeatherHub Job (One-Shot command, local Dev Server, local MCP server, or Cron task) in ~/.config/feather-hub/jobs.json. Auto-slugs `id` from `title` when omitted. Never returns raw env values (only `env_keys`). Disabled by default until `allow_jobs_control` is enabled in FeatherHub → MCP & Agent Settings.",
+            "description": "Opt-in management: register or update a declarative TachyonHub Job (One-Shot command, local Dev Server, local MCP server, or Cron task) in ~/.config/tachyon-hub/jobs.json. Auto-slugs `id` from `title` when omitted. Never returns raw env values (only `env_keys`). Disabled by default until `allow_jobs_control` is enabled in TachyonHub → MCP & Agent Settings.",
             "annotations": job_reg,
             "inputSchema": {
                 "type": "object",
@@ -4942,7 +4942,7 @@ fn mcp_tools_schema() -> Value {
                     },
                     "title": {
                         "type": "string",
-                        "description": "Human-readable job title displayed in FeatherHub Launcher and Jobs Manager."
+                        "description": "Human-readable job title displayed in TachyonHub Launcher and Jobs Manager."
                     },
                     "kind": {
                         "type": "string",
@@ -5003,7 +5003,7 @@ fn mcp_tools_schema() -> Value {
                     },
                     "keep_alive_on_quit": {
                         "type": "boolean",
-                        "description": "If true, keep managed service running when FeatherHub quits (default false)."
+                        "description": "If true, keep managed service running when TachyonHub quits (default false)."
                     },
                     "gateway_expose": {
                         "type": "string",
@@ -5026,7 +5026,7 @@ fn mcp_tools_schema() -> Value {
         },
         {
             "name": "unregister_job",
-            "description": "Opt-in management: stop (if running) and remove a registered FeatherHub Job from ~/.config/feather-hub/jobs.json by ID. Disabled by default until `allow_jobs_control` is enabled in FeatherHub → MCP & Agent Settings.",
+            "description": "Opt-in management: stop (if running) and remove a registered TachyonHub Job from ~/.config/tachyon-hub/jobs.json by ID. Disabled by default until `allow_jobs_control` is enabled in TachyonHub → MCP & Agent Settings.",
             "annotations": job_unreg,
             "inputSchema": {
                 "type": "object",
@@ -5047,7 +5047,7 @@ fn gateway_meta_tools_schema() -> Vec<Value> {
     vec![
         json!({
             "name": "gateway_search_tools",
-            "description": "Search tools across Standby & Lazy downstream MCP servers managed by FeatherHub without bloating tools/list. Call this first to discover downstream tools and their input schemas.",
+            "description": "Search tools across Standby & Lazy downstream MCP servers managed by TachyonHub without bloating tools/list. Call this first to discover downstream tools and their input schemas.",
             "annotations": {
                 "readOnlyHint": true,
                 "destructiveHint": false,
@@ -5077,7 +5077,7 @@ fn gateway_meta_tools_schema() -> Vec<Value> {
         }),
         json!({
             "name": "gateway_call_tool",
-            "description": "Invoke a tool on a downstream MCP server managed by FeatherHub Gateway (credentials stay isolated inside FeatherHub Keychain).",
+            "description": "Invoke a tool on a downstream MCP server managed by TachyonHub Gateway (credentials stay isolated inside TachyonHub Keychain).",
             "annotations": {
                 "readOnlyHint": false,
                 "destructiveHint": false,
@@ -5470,7 +5470,7 @@ fn mcp_prompts_list() -> Value {
     json!([
         {
             "name": "diagnose_disk_space",
-            "description": "Inspect macOS volume usage and caches via FeatherHub's read-only disk tools and produce a safe, prioritized cleanup plan without deleting anything automatically.",
+            "description": "Inspect macOS volume usage and caches via TachyonHub's read-only disk tools and produce a safe, prioritized cleanup plan without deleting anything automatically.",
             "arguments": [
                 {
                     "name": "path",
@@ -5504,7 +5504,7 @@ fn resolve_mcp_prompt(name: &str, arguments: &Value) -> Result<Value, String> {
             };
 
             let prompt_text = format!(
-                "Diagnose disk space on this Mac using FeatherHub's read-only tools:\n\
+                "Diagnose disk space on this Mac using TachyonHub's read-only tools:\n\
                  1. Call `disk_volume_summary` to check Finder-accurate free space and mounted volumes.\n\
                  2. Call `disk_cleanup_diagnose` to locate caches, rebuildable developer artifacts, and large user folders.\n\
                  {extra_step}\n\n\
@@ -5532,7 +5532,7 @@ fn resolve_mcp_prompt(name: &str, arguments: &Value) -> Result<Value, String> {
                     "role": "user",
                     "content": {
                         "type": "text",
-                        "text": "Diagnose current performance on this Mac using FeatherHub's read-only tools:\n\
+                        "text": "Diagnose current performance on this Mac using TachyonHub's read-only tools:\n\
                                  1. Call `mac_overview` for a quick snapshot of CPU, RAM, storage, and active workload.\n\
                                  2. Call `get_system_tasks` (sorted by `memory` and, if CPU is elevated, also by `cpu` with `view: \"all\"`) to pinpoint the heaviest applications and background processes.\n\
                                  3. Summarize the top CPU and physical footprint RAM hotspots, explain likely causes, and suggest safe actions the user can take (never terminate processes automatically)."
@@ -5693,7 +5693,7 @@ fn handle_mcp_json_line_value_with_session(
                     "protocolVersion": negotiated.as_str(),
                     "capabilities": capabilities,
                     "serverInfo": {
-                        "name": "featherhub",
+                        "name": "tachyon-hub",
                         "version": env!("CARGO_PKG_VERSION"),
                     }
                 }),
@@ -5702,7 +5702,7 @@ fn handle_mcp_json_line_value_with_session(
         "server/discover" => Some(mcp_ok(
             req_id,
             PolyfillPipeline::build_server_discover_result(
-                "featherhub",
+                "tachyon-hub",
                 env!("CARGO_PKG_VERSION"),
                 &GatewayPolyfillConfig::default(),
                 &[],
@@ -6515,19 +6515,19 @@ mod tests {
 
         // Help text documents new subcommands
         let help = help_text();
-        assert!(help.contains("fhub overview"));
-        assert!(help.contains("fhub disk summary"));
-        assert!(help.contains("fhub disk usage"));
-        assert!(help.contains("fhub disk diagnose"));
-        assert!(help.contains("fhub jobs list"));
-        assert!(help.contains("fhub jobs test"));
-        assert!(help.contains("fhub jobs register"));
-        assert!(help.contains("fhub jobs unregister"));
-        assert!(help.contains("fhub gateway status"));
-        assert!(help.contains("fhub gateway tools"));
-        assert!(help.contains("fhub gateway call"));
-        assert!(help.contains("fhub gateway refresh"));
-        assert!(help.contains("fhub --mcp [--profile <name>]"));
+        assert!(help.contains("tyhub overview"));
+        assert!(help.contains("tyhub disk summary"));
+        assert!(help.contains("tyhub disk usage"));
+        assert!(help.contains("tyhub disk diagnose"));
+        assert!(help.contains("tyhub jobs list"));
+        assert!(help.contains("tyhub jobs test"));
+        assert!(help.contains("tyhub jobs register"));
+        assert!(help.contains("tyhub jobs unregister"));
+        assert!(help.contains("tyhub gateway status"));
+        assert!(help.contains("tyhub gateway tools"));
+        assert!(help.contains("tyhub gateway call"));
+        assert!(help.contains("tyhub gateway refresh"));
+        assert!(help.contains("tyhub --mcp [--profile <name>]"));
         assert!(!help.contains("launch.json"));
         assert!(!help.contains("Makefile"));
     }
@@ -7001,7 +7001,7 @@ mod tests {
         assert_eq!(init["jsonrpc"], "2.0");
         assert_eq!(init["id"], 1);
         assert_eq!(init["result"]["protocolVersion"], "2024-11-05");
-        assert_eq!(init["result"]["serverInfo"]["name"], "featherhub");
+        assert_eq!(init["result"]["serverInfo"]["name"], "tachyon-hub");
         assert_eq!(init["result"]["serverInfo"]["version"], "0.1.0");
         assert!(init["result"]["capabilities"]["tools"].is_object());
         assert!(init["result"]["capabilities"]["prompts"].is_object());
@@ -7495,7 +7495,7 @@ mod tests {
         // Help text documents --icon-path and gateway clients
         let help = help_text();
         assert!(help.contains("--icon-path"));
-        assert!(help.contains("fhub gateway clients"));
+        assert!(help.contains("tyhub gateway clients"));
 
         // Local fallback + human formatting for `fhub gateway clients`
         let mut cfg = FeatherHubConfig::default();
@@ -7518,14 +7518,14 @@ mod tests {
             .iter()
             .find(|c| c["name"] == "cursor")
             .expect("cursor client present");
-        assert_eq!(cursor_c["setup_command"], "fhub --mcp --profile cursor");
+        assert_eq!(cursor_c["setup_command"], "tyhub --mcp --profile cursor");
         assert_eq!(cursor_c["icon_path"], "~/icons/cursor.svg");
         assert_eq!(cursor_c["allowed_mcp_jobs"], json!(["notes-mcp"]));
 
         let rendered = format_gateway_clients_human(&local_val);
         assert!(rendered.contains("SETUP CMD"));
-        assert!(rendered.contains("fhub --mcp --profile default"));
-        assert!(rendered.contains("fhub --mcp --profile cursor"));
+        assert!(rendered.contains("tyhub --mcp --profile default"));
+        assert!(rendered.contains("tyhub --mcp --profile cursor"));
         assert!(rendered.contains("notes-mcp"));
         assert!(rendered.contains("~/icons/cursor.svg"));
 
@@ -7538,7 +7538,7 @@ mod tests {
         assert_eq!(ipc_val["total"], 5);
         assert_eq!(
             ipc_val["clients"][0]["setup_command"],
-            "fhub --mcp --profile default"
+            "tyhub --mcp --profile default"
         );
         assert_eq!(
             parse_cli_command(&s(&[
@@ -7988,11 +7988,11 @@ mod tests {
 
         // Help text documents all 5 policy subcommands
         let help = help_text();
-        assert!(help.contains("fhub gateway policy show"));
-        assert!(help.contains("fhub gateway policy schema"));
-        assert!(help.contains("fhub gateway policy validate"));
-        assert!(help.contains("fhub gateway policy apply"));
-        assert!(help.contains("fhub gateway policy check"));
+        assert!(help.contains("tyhub gateway policy show"));
+        assert!(help.contains("tyhub gateway policy schema"));
+        assert!(help.contains("tyhub gateway policy validate"));
+        assert!(help.contains("tyhub gateway policy apply"));
+        assert!(help.contains("tyhub gateway policy check"));
     }
 
     #[test]
@@ -8351,10 +8351,10 @@ mod tests {
         assert!(help.contains("Context (Activity, Clipboard, Shots):"));
         assert!(help.contains("System (Procs & Disk):"));
         assert!(help.contains("MCP Server:"));
-        assert!(help.contains("fhub search [query...] [OPTIONS]"));
+        assert!(help.contains("tyhub search [query...] [OPTIONS]"));
         assert!(help.contains("-s, --scope <services|context|system>"));
         assert!(help.contains("-k, --kind <kind>"));
-        assert!(help.contains("fhub procs [OPTIONS]"));
+        assert!(help.contains("tyhub procs [OPTIONS]"));
 
         // Human formatting renders crisp 3-domain tags, status, canonical URI, subtitle, action hint & skipped
         let sample_payload = json!({
@@ -8366,7 +8366,7 @@ mod tests {
             "total": 4,
             "results": [
                 {
-                    "uri": "fhub://services/mcp/docker-mcp/inspect_docker_containers",
+                    "uri": "tyhub://services/mcp/docker-mcp/inspect_docker_containers",
                     "domain": "services",
                     "kind": "mcp_tool",
                     "id": "docker-mcp/inspect_docker_containers",
@@ -8378,12 +8378,12 @@ mod tests {
                     "status": "lazy",
                     "action_hint": {
                         "mcp_tool": "gateway_call_tool",
-                        "cli": "fhub gateway call docker-mcp inspect_docker_containers --args '{}'"
+                        "cli": "tyhub gateway call docker-mcp inspect_docker_containers --args '{}'"
                     },
                     "meta": {}
                 },
                 {
-                    "uri": "fhub://services/server/api-dev",
+                    "uri": "tyhub://services/server/api-dev",
                     "domain": "services",
                     "kind": "service",
                     "id": "api-dev",
@@ -8395,12 +8395,12 @@ mod tests {
                     "status": "running",
                     "action_hint": {
                         "mcp_tool": "get_job_status",
-                        "cli": "fhub jobs status api-dev"
+                        "cli": "tyhub jobs status api-dev"
                     },
                     "meta": {}
                 },
                 {
-                    "uri": "fhub://context/activity/tab:1",
+                    "uri": "tyhub://context/activity/tab:1",
                     "domain": "context",
                     "kind": "activity",
                     "id": "tab:1",
@@ -8412,12 +8412,12 @@ mod tests {
                     "status": "active",
                     "action_hint": {
                         "mcp_tool": "focus_activity",
-                        "cli": "fhub activity focus tab:1"
+                        "cli": "tyhub activity focus tab:1"
                     },
                     "meta": {}
                 },
                 {
-                    "uri": "fhub://system/disk/volume",
+                    "uri": "tyhub://system/disk/volume",
                     "domain": "system",
                     "kind": "disk",
                     "id": "volume",
@@ -8429,28 +8429,28 @@ mod tests {
                     "status": "76.0% used",
                     "action_hint": {
                         "mcp_tool": "disk_volume_summary",
-                        "cli": "fhub disk summary --json"
+                        "cli": "tyhub disk summary --json"
                     },
                     "meta": {}
                 }
             ]
         });
         let rendered = format_hub_search_human(&sample_payload);
-        assert!(rendered.contains("FeatherHub Search: \"docker\" · 4 hit(s)"));
+        assert!(rendered.contains("TachyonHub Search: \"docker\" · 4 hit(s)"));
         assert!(rendered.contains(
-            "[SERVICES/MCP] inspect_docker_containers (lazy)  fhub://services/mcp/docker-mcp/inspect_docker_containers"
+            "[SERVICES/MCP] inspect_docker_containers (lazy)  tyhub://services/mcp/docker-mcp/inspect_docker_containers"
         ));
         assert!(rendered.contains(
-            "[SERVICES/SERVICE] API Dev (running)  fhub://services/server/api-dev"
+            "[SERVICES/SERVICE] API Dev (running)  tyhub://services/server/api-dev"
         ));
         assert!(rendered.contains(
-            "[CONTEXT/ACTIVITY] Docker Docs (active)  fhub://context/activity/tab:1"
+            "[CONTEXT/ACTIVITY] Docker Docs (active)  tyhub://context/activity/tab:1"
         ));
         assert!(rendered.contains(
-            "[SYSTEM/DISK] Macintosh HD / System Disk (76.0% used)  fhub://system/disk/volume"
+            "[SYSTEM/DISK] Macintosh HD / System Disk (76.0% used)  tyhub://system/disk/volume"
         ));
-        assert!(rendered.contains("-> fhub gateway call docker-mcp inspect_docker_containers --args '{}'"));
-        assert!(rendered.contains("-> fhub disk summary --json"));
+        assert!(rendered.contains("-> tyhub gateway call docker-mcp inspect_docker_containers --args '{}'"));
+        assert!(rendered.contains("-> tyhub disk summary --json"));
         assert!(rendered.contains("Skipped: shot (disabled)"));
         assert_eq!(format_hub_search_tag(Some("system"), "proc"), "SYSTEM/PROC");
     }
@@ -8474,7 +8474,7 @@ mod tests {
                     "echo_params": params,
                     "results": [
                         {
-                            "uri": "fhub://services/server/api-dev",
+                            "uri": "tyhub://services/server/api-dev",
                             "domain": "services",
                             "kind": "service",
                             "id": "api-dev",
@@ -8486,7 +8486,7 @@ mod tests {
                             "status": "running",
                             "action_hint": {
                                 "mcp_tool": "get_job_status",
-                                "cli": "fhub jobs status api-dev"
+                                "cli": "tyhub jobs status api-dev"
                             },
                             "meta": {}
                         }
@@ -8673,7 +8673,7 @@ mod tests {
         .expect("discover response");
         let discover: Value = serde_json::from_str(&discover_raw).expect("valid discover json");
         assert_eq!(discover["result"]["protocolVersion"], "2026-07-28");
-        assert_eq!(discover["result"]["serverInfo"]["name"], "featherhub");
+        assert_eq!(discover["result"]["serverInfo"]["name"], "tachyon-hub");
         assert!(discover["result"]["capabilities"]["tools"].is_object());
         assert!(discover["result"]["capabilities"]["prompts"].is_object());
         assert!(discover["result"]["capabilities"]["extensions"]["io.modelcontextprotocol/tasks"]

@@ -9,6 +9,7 @@ mod fuzzy;
 #[forbid(unsafe_code)]
 mod gateway_policy;
 mod hotkeys;
+mod i18n;
 mod icons;
 mod ipc;
 mod job_probe;
@@ -86,13 +87,15 @@ fn install_standard_edit_menu(mtm: MainThreadMarker, app: &NSApplication) {
 }
 
 fn main() {
+    tachyon_i18n::init_from_disk();
+
     // Headless single-binary CLI & MCP stdio entrypoint (zero Cocoa / GUI overhead!)
     let args: Vec<String> = std::env::args().collect();
     if let Some(exit_code) = mcp_cli::try_run_cli_or_mcp(&args) {
         std::process::exit(exit_code);
     }
 
-    let mtm = MainThreadMarker::new().expect("FeatherHub must run on the main thread");
+    let mtm = MainThreadMarker::new().expect("TachyonHub must run on the main thread");
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     install_standard_edit_menu(mtm, &app);

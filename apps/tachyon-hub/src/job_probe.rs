@@ -288,7 +288,7 @@ fn send_loopback_http_inner(
     let mut header_str = String::with_capacity(256);
     header_str.push_str(&format!("{method} {path} HTTP/1.1\r\n"));
     header_str.push_str(&format!("Host: 127.0.0.1:{}\r\n", req.port));
-    header_str.push_str("User-Agent: FeatherHub/0.1\r\n");
+    header_str.push_str("User-Agent: TachyonHub/0.1\r\n");
     header_str.push_str("Connection: close\r\n");
 
     let mut has_accept = false;
@@ -968,7 +968,7 @@ fn run_stdio_mcp_session(
             "protocolVersion": MCP_PROTOCOL_VERSION,
             "capabilities": {},
             "clientInfo": {
-                "name": "feather-hub",
+                "name": "tachyon-hub",
                 "version": env!("CARGO_PKG_VERSION")
             }
         }
@@ -1091,7 +1091,7 @@ fn run_http_mcp_session(
             "protocolVersion": MCP_PROTOCOL_VERSION,
             "capabilities": {},
             "clientInfo": {
-                "name": "feather-hub",
+                "name": "tachyon-hub",
                 "version": env!("CARGO_PKG_VERSION")
             }
         }

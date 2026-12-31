@@ -11,6 +11,7 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSURL};
+use tachyon_ui::tokens;
 
 pub struct NotchSurfaceIvars {
     top_ear_radius: Cell<f64>,
@@ -157,7 +158,7 @@ define_class!(
             if expanded || drag_hover {
                 let (r, g, bl) = self.ivars().accent.get();
                 let rim = if drag_hover {
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.32, 0.86, 1.0, 0.55)
+                    tokens::srgb_color(tokens::RGB_ACCENT_CYAN, 0.55)
                 } else {
                     // Ultra-subtle luminous tint blended with neutral white
                     NSColor::colorWithSRGBRed_green_blue_alpha(
@@ -183,7 +184,7 @@ impl NotchSurfaceView {
             expanded: Cell::new(false),
             drag_hover: Cell::new(false),
             airdrop_hover: Cell::new(false),
-            accent: Cell::new((0.36, 0.88, 0.82)),
+            accent: Cell::new(tokens::RGB_ACCENT_TEAL),
             controller: RefCell::new(Some(Weak::new(controller))),
             last_dropped_paths: RefCell::new(Vec::new()),
             last_drop_was_airdrop: Cell::new(false),

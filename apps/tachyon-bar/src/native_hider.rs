@@ -21,7 +21,11 @@ use objc2_foundation::{
     NSURLBookmarkCreationOptions, NSURLBookmarkResolutionOptions, NSURL,
 };
 
+use tachyon_core::fs_safe::write_private_file_atomic;
+use tachyon_core::paths::TachyonApp;
+
 use crate::config::BarConfig;
+use crate::i18n::BarMsg;
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
@@ -55,7 +59,7 @@ fn control_center_cf_domain() -> Option<String> {
     )
 }
 
-/// Lightweight rotating diagnostic logger (`~/Library/Logs/FeatherBar.log`, capped at 64 KB).
+/// Lightweight rotating diagnostic logger (`~/Library/Logs/TachyonBar.log`, capped at 64 KB).
 pub fn diag_log(msg: &str) {
     #[cfg(test)]
     {
@@ -69,7 +73,7 @@ pub fn diag_log(msg: &str) {
         };
         let log_dir = PathBuf::from(home).join("Library/Logs");
         let _ = fs::create_dir_all(&log_dir);
-        let path = log_dir.join("FeatherBar.log");
+        let path = log_dir.join("TachyonBar.log");
         if let Ok(meta) = fs::metadata(&path) {
             if meta.len() > 65_536 {
                 let _ = fs::write(&path, "");
@@ -158,12 +162,12 @@ impl AppLocation {
         }
     }
 
-    pub fn is_feather_bar_self(&self) -> bool {
+    pub fn is_tachyon_bar_self(&self) -> bool {
         match self {
-            AppLocation::Bundle(b) => b == "com.takyone.feather-bar",
+            AppLocation::Bundle(b) => b == TachyonApp::Bar.bundle_id(),
             AppLocation::AdhocBinary(u) => {
                 let p = normalize_file_url_to_path(u);
-                p.ends_with("/feather-bar") || p.contains("FeatherBar.app")
+                p.ends_with("/tachyon-bar") || p.contains("TachyonBar.app")
             }
         }
     }
@@ -188,9 +192,9 @@ impl AppLocation {
         }
     }
 
-    /// Essential macOS system items and FeatherBar itself are always excluded from auto-hiding.
+    /// Essential macOS system items and TachyonBar itself are always excluded from auto-hiding.
     pub fn is_protected_from_auto_hide(&self) -> bool {
-        if self.is_feather_bar_self() {
+        if self.is_tachyon_bar_self() {
             return true;
         }
         match self {
@@ -206,7 +210,7 @@ pub fn all_tracked_storage_keys(records: &[TrackedRecord]) -> HashSet<String> {
 }
 
 /// Pure helper: select newly-seen `trackedApplications` records that should be auto-hidden.
-/// - Excludes FeatherBar itself and essential `com.apple.*` / `/System/*` items.
+/// - Excludes TachyonBar itself and essential `com.apple.*` / `/System/*` items.
 /// - Excludes records already present in `known_apps` (preserving existing visible & manually shown apps).
 /// - Excludes records already hidden (`!is_allowed`).
 pub fn find_new_apps_to_auto_hide(
@@ -392,8 +396,8 @@ impl TrackedRecord {
             .any(|loc| loc.matches_identity(id))
     }
 
-    pub fn is_only_feather_bar_self(&self) -> bool {
-        self.key.is_feather_bar_self()
+    pub fn is_only_tachyon_bar_self(&self) -> bool {
+        self.key.is_tachyon_bar_self()
     }
 }
 
@@ -493,13 +497,9 @@ impl NativeHider {
 
     pub fn request_access(&mut self, mtm: MainThreadMarker) -> bool {
         let panel = NSOpenPanel::openPanel(mtm);
-        panel.setTitle(Some(&NSString::from_str(
-            "Grant Access to macOS Menu Bar App List",
-        )));
-        panel.setMessage(Some(&NSString::from_str(
-            "Select “group.com.apple.controlcenter.plist” to let FeatherBar hide apps natively (the same switch as System Settings > Menu Bar).",
-        )));
-        panel.setPrompt(Some(&NSString::from_str("Grant Access")));
+        panel.setTitle(Some(&NSString::from_str(BarMsg::OpenPanelTitle.t())));
+        panel.setMessage(Some(&NSString::from_str(BarMsg::OpenPanelMessage.t())));
+        panel.setPrompt(Some(&NSString::from_str(BarMsg::OpenPanelPrompt.t())));
         panel.setCanChooseFiles(true);
         panel.setCanChooseDirectories(false);
         panel.setAllowsMultipleSelection(false);
@@ -533,9 +533,6 @@ impl NativeHider {
         }
 
         if let Some(bm_path) = BarConfig::bookmark_path() {
-            if let Some(parent) = bm_path.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
             let bm_data = url
                 .bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
                     NSURLBookmarkCreationOptions::WithSecurityScope,
@@ -553,7 +550,7 @@ impl NativeHider {
                 });
             if let Some(data) = bm_data {
                 let bytes = unsafe { data.as_bytes_unchecked() };
-                let _ = fs::write(&bm_path, bytes);
+                let _ = write_private_file_atomic(&bm_path, bytes);
             }
         }
 
@@ -621,10 +618,7 @@ impl NativeHider {
         // One-time safety backup before ever modifying.
         if let Some(backup) = BarConfig::backup_plist_path() {
             if !backup.exists() {
-                if let Some(parent) = backup.parent() {
-                    let _ = fs::create_dir_all(parent);
-                }
-                let _ = fs::write(&backup, &bytes);
+                let _ = write_private_file_atomic(&backup, &bytes);
             }
         }
 
@@ -678,7 +672,7 @@ impl NativeHider {
         let records = self.read_tracked_records()?;
         let mut updates = Vec::new();
         for rec in records {
-            if !rec.is_allowed && !rec.is_only_feather_bar_self() {
+            if !rec.is_allowed && !rec.is_only_tachyon_bar_self() {
                 let id = match rec.key {
                     AppLocation::Bundle(b) => AppIdentity::from_bundle_id(b),
                     AppLocation::AdhocBinary(u) => AppIdentity {
@@ -1124,7 +1118,7 @@ fn write_plist_and_notify_cfprefsd(
     let mut direct_write_ok = false;
     let mut sync2_ok = false;
     if !cf_sync_ok || !disk_changed {
-        let tmp_path = path.with_extension("plist.feather.tmp");
+        let tmp_path = path.with_extension("plist.tachyon.tmp");
         direct_write_ok = fs::write(&tmp_path, out_bytes)
             .and_then(|_| fs::rename(&tmp_path, path))
             .or_else(|_| {
@@ -1268,7 +1262,7 @@ fn update_codable_array_batch(
                             menu_item_locations: menu_item_locations.clone(),
                             is_allowed: was_allowed,
                         };
-                        if !record.is_only_feather_bar_self() {
+                        if !record.is_only_tachyon_bar_self() {
                             for (u_idx, (identity, new_allowed)) in updates.iter().enumerate() {
                                 if record.matches_identity(identity) {
                                     // Repair missing self-bundle in menuItemLocations (e.g. Antigravity's
@@ -1538,7 +1532,7 @@ mod tests {
         let (k1, v1) = make_record_with_menu_locs(
             &AppLocation::Bundle("com.google.antigravity".into()),
             &[AppLocation::AdhocBinary(
-                "file:///tmp/FeatherBar.app/Contents/MacOS/feather-bar".into(),
+                "file:///tmp/TachyonBar.app/Contents/MacOS/tachyon-bar".into(),
             )],
             true,
         );
@@ -1585,7 +1579,7 @@ mod tests {
     fn auto_hide_new_apps_skips_known_self_system_and_already_hidden() {
         let records = vec![
             TrackedRecord {
-                key: AppLocation::Bundle("com.takyone.feather-bar".into()),
+                key: AppLocation::Bundle(TachyonApp::Bar.bundle_id().into()),
                 menu_item_locations: vec![],
                 is_allowed: true,
             },

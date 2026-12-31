@@ -1,10 +1,13 @@
 use std::ffi::c_void;
-use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
 use objc2_core_foundation::CFString;
 use serde::{Deserialize, Serialize};
+use tachyon_core::fs_safe::{read_regular_file_capped, write_private_file_atomic};
+use tachyon_core::paths::{TachyonApp, ensure_app_support_migrated};
+
+use crate::i18n::NotchMsg;
 
 type IOReturn = i32;
 type IOPMAssertionID = u32;
@@ -152,7 +155,7 @@ pub fn seconds_since_last_hid_input() -> f64 {
 /// Returns `true` only when the user has explicitly enabled "Allow Display Sleep",
 /// ensuring the "Screen Off" action never overrides the user's display-sleep policy.
 pub fn can_sleep_display_while_awake(allow_display_sleep: bool) -> bool {
-    allow_display_sleep
+    tachyon_policy::can_trigger_display_sleep(allow_display_sleep)
 }
 
 /// Immediately puts the display to sleep without requiring root privileges.
@@ -222,45 +225,34 @@ impl SleepPolicy {
 
     pub fn short_summary(&self) -> String {
         let disp = if self.allow_display_sleep {
-            "Display Sleep"
+            NotchMsg::PolicyDisplaySleep.t()
         } else {
-            "Display On"
+            NotchMsg::PolicyDisplayOn.t()
         };
         if self.prevent_lid_close_sleep_ac {
-            format!("{disp} · Lid AC")
+            format!("{disp} · {}", NotchMsg::PolicyLidAcSuffix.t())
         } else {
             disp.to_string()
         }
     }
 
-    fn store_path() -> Option<PathBuf> {
-        let home = std::env::var_os("HOME")?;
-        Some(
-            PathBuf::from(home)
-                .join("Library")
-                .join("Application Support")
-                .join("FeatherNotch")
-                .join("power.json"),
-        )
+    fn store_path() -> PathBuf {
+        ensure_app_support_migrated(TachyonApp::Notch).join("power.json")
     }
 
     pub fn load() -> Self {
-        let Some(p) = Self::store_path() else {
+        let p = Self::store_path();
+        let Ok(raw) = read_regular_file_capped(&p, 256 * 1024) else {
             return Self::default();
         };
-        let Ok(raw) = fs::read_to_string(p) else {
-            return Self::default();
-        };
-        serde_json::from_str(&raw).unwrap_or_default()
+        serde_json::from_slice(&raw).unwrap_or_default()
     }
 
     pub fn save(&self) {
-        let Some(p) = Self::store_path() else { return };
-        if let Some(parent) = p.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(p, json);
+        let p = Self::store_path();
+        if let Ok(mut json) = serde_json::to_string_pretty(self) {
+            json.push('\n');
+            let _ = write_private_file_atomic(&p, json.as_bytes());
         }
     }
 }
@@ -358,10 +350,11 @@ impl CaffeinateManager {
     }
 
     pub fn is_effectively_active(&self) -> bool {
-        if self.battery_suppressed {
-            return false;
-        }
-        self.manual_active || self.pomodoro_linked || self.app_triggered_name.is_some()
+        tachyon_policy::should_hold_awake_assertions(
+            self.manual_active || self.app_triggered_name.is_some(),
+            self.pomodoro_linked,
+            self.battery_suppressed,
+        )
     }
 
     pub fn duration(&self) -> CaffeinateDuration {
@@ -557,7 +550,7 @@ impl CaffeinateManager {
             return;
         }
 
-        let reason = CFString::from_str("FeatherNotch Keep Awake (user enabled)");
+        let reason = CFString::from_str("TachyonNotch Keep Awake (user enabled)");
         for name in self.policy.required_assertion_names() {
             let ty = CFString::from_str(name);
             let mut id: IOPMAssertionID = 0;

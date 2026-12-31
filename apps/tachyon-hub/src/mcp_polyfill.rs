@@ -1,7 +1,7 @@
 //! Zero-dependency, `#[forbid(unsafe_code)]` MCP Protocol Polyfill Engine & Async Task Store.
 //!
 //! Provides composable, pure-Rust middleware primitives and an in-process bounded async task
-//! supervisor so FeatherHub can seamlessly bridge legacy and modern MCP servers (`2024-11-05`
+//! supervisor so TachyonHub can seamlessly bridge legacy and modern MCP servers (`2024-11-05`
 //! through `2026-07-28`) as well as opted-in virtual services without any external crates or
 //! network access:
 //! - Protocol version negotiation, `server/discover`, and stateless `_meta` extraction
@@ -76,7 +76,7 @@ static TASK_ID_FALLBACK_COUNTER: AtomicU64 = AtomicU64::new(1);
 // 2. Protocol Version & Downstream Capabilities
 // ============================================================================
 
-/// Ordered MCP protocol versions supported by FeatherHub's polyfill bridge.
+/// Ordered MCP protocol versions supported by TachyonHub's polyfill bridge.
 ///
 /// Variant declaration order defines chronological `Ord` for clean feature gating.
 #[allow(dead_code)]
@@ -401,7 +401,7 @@ impl ToolAnnotations {
         }
     }
 
-    /// Conservative annotations derived strictly from an explicit HTTP method on FeatherHub's
+    /// Conservative annotations derived strictly from an explicit HTTP method on TachyonHub's
     /// own Virtual `Server` HTTP adapter tools (never guessed from arbitrary MCP tool names!).
     pub fn from_virtual_http_method(method: &str) -> Self {
         match method.trim().to_ascii_uppercase().as_str() {
@@ -1014,7 +1014,7 @@ struct IconCacheKey {
     max_icon_bytes: usize,
 }
 
-/// Offline SEP-973 local icon encoder and memory/disk cache (`~/.config/feather-hub/icons_cache`).
+/// Offline SEP-973 local icon encoder and memory/disk cache (`~/.config/tachyon-hub/icons_cache`).
 ///
 /// Never makes network requests: validates local paths via `crate::icons::validate_local_icon_path`,
 /// rasterizes `.svg` files via macOS `/usr/bin/qlmanage -t -s 64`, and downscales oversized rasters
@@ -2294,7 +2294,7 @@ pub fn project_get_result(ver: McpProtocolVersion, rec: &TaskRecord) -> Value {
     Value::Object(obj)
 }
 
-/// Thread-safe, bounded, tenant-isolated in-process async task supervisor for FeatherHub.
+/// Thread-safe, bounded, tenant-isolated in-process async task supervisor for TachyonHub.
 #[allow(dead_code)]
 pub struct PolyfillTaskStore {
     inner: Mutex<TaskStoreInner>,
@@ -3135,7 +3135,7 @@ mod tests {
         let mut strip_cfg = cfg.clone();
         strip_cfg.icons.strip_remote_icons = true;
         let discover = build_server_discover_result(
-            "feather-hub",
+            "tachyon-hub",
             "0.1.0",
             &strip_cfg,
             &[
@@ -3154,7 +3154,7 @@ mod tests {
             ],
         );
         assert_eq!(discover["protocolVersion"], "2026-07-28");
-        assert_eq!(discover["serverInfo"]["name"], "feather-hub");
+        assert_eq!(discover["serverInfo"]["name"], "tachyon-hub");
         assert_eq!(discover["serverInfo"]["icons"].as_array().unwrap().len(), 1);
         assert!(discover["capabilities"]["extensions"][MCP_TASKS_EXTENSION_ID].is_object());
 
@@ -3621,7 +3621,7 @@ mod tests {
         let text = payload["content"][0]["text"].as_str().unwrap();
         assert!(!text.contains("my_super_keychain_secret_99"));
         assert!(!text.contains("ghp_abcdef1234567890"));
-        assert!(text.contains("[REDACTED_SECRET]"));
+        assert!(text.contains("[REDACTED]"));
         assert!(text.contains("[REDACTED]"));
 
         let auth = payload["structuredContent"]["auth"].as_str().unwrap();
@@ -3661,7 +3661,7 @@ mod tests {
         assert_eq!(res["content"].as_array().unwrap().len(), 1);
         assert!(!res["content"][0]["text"].as_str().unwrap().contains("vault_secret_xyz123"));
         assert_eq!(res["structuredContent"]["ok"], true);
-        assert_eq!(res["structuredContent"]["secret"], "[REDACTED_SECRET]");
+        assert_eq!(res["structuredContent"]["secret"], "[REDACTED]");
         assert_eq!(res["structuredContent"]["pat"], "[REDACTED]");
     }
 
@@ -3770,7 +3770,7 @@ mod tests {
         let text = blocks[0]["text"].as_str().unwrap();
         assert!(text.contains("\"status\": \"ok\""));
         assert!(!text.contains("downgrade_secret_42"));
-        assert!(text.contains("[REDACTED_SECRET]"));
+        assert!(text.contains("[REDACTED]"));
     }
 
     #[test]

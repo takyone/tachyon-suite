@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  VERUS_VERSION: "0.2026.12.20.7c69201"
+  VERUS_TAG: "release/0.2026.12.20.7c69201"
+
+jobs:
+  formal-stla:
+    name: sTLA+ Model Checks (7 Specs)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install sTLA+ (zero-Java native binary)
+        run: |
+          mkdir -p "$RUNNER_TEMP/stla"
+          curl -fsSL https://github.com/vjeux/stlaplus/releases/latest/download/stla-linux-x86_64.tar.gz \
+            | tar xz -C "$RUNNER_TEMP/stla"
+          STLA_BIN="$(find "$RUNNER_TEMP/stla" -type f -name stla -perm -111 | head -n 1)"
+          test -n "$STLA_BIN"
+          echo "$(dirname "$STLA_BIN")" >> "$GITHUB_PATH"
+          "$STLA_BIN" --version
+
+      - name: Check all 7 sTLA+ specifications
+        run: |
+          SPEC_COUNT=0
+          for spec in specs/*.tla; do
+            cfg="${spec%.tla}.cfg"
+            if [[ ! -f "$cfg" ]]; then
+              echo "Missing config file for $spec" >&2
+              exit 1
+            fi
+            SPEC_COUNT=$((SPEC_COUNT + 1))
+            echo "==> Checking $spec"
+            stla tlc -cleanup -metadir "$RUNNER_TEMP/stla-meta" -config "$cfg" "$spec"
+          done
+          echo "Verified $SPEC_COUNT sTLA+ specifications."
+          test "$SPEC_COUNT" -ge 7
+
+  formal-verus:
+    name: Verus Proofs (tachyon-policy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trust-gate check (zero admit/assume escapes)
+        run: |
+          if grep -nE '\b(admit|assume)\s*\(' crates/tachyon-policy/src/verus_specs.rs | grep -vE '^[0-9]+:[[:space:]]*//'; then
+            echo "Found admit()/assume() in verus_specs.rs" >&2
+            exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache pinned Verus toolchain
+        id: cache-verus
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/opt/verus
+          key: verus-linux-x86-${{ env.VERUS_VERSION }}
+
+      - name: Download pinned Verus release
+        if: steps.cache-verus.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local/opt "$RUNNER_TEMP/verus-dl"
+          ZIP="verus-${VERUS_VERSION}-x86-linux.zip"
+          curl -fsSL "https://github.com/verus-lang/verus/releases/download/${VERUS_TAG}/${ZIP}" \
+            -o "$RUNNER_TEMP/verus-dl/${ZIP}"
+          unzip -q "$RUNNER_TEMP/verus-dl/${ZIP}" -d "$RUNNER_TEMP/verus-dl/out"
+          rm -rf ~/.local/opt/verus
+          mv "$RUNNER_TEMP/verus-dl/out/verus-x86-linux" ~/.local/opt/verus
+
+      - name: Verify crates/tachyon-policy with Verus
+        run: |
+          echo "$HOME/.local/opt/verus" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/opt/verus:$PATH"
+          if [[ -f "$HOME/.local/opt/verus/rust-toolchain.toml" ]]; then
+            VERUS_RUST="$(awk -F'"' '/^channel/ {print $2; exit}' "$HOME/.local/opt/verus/rust-toolchain.toml")"
+            if [[ -n "$VERUS_RUST" ]]; then
+              rustup toolchain install "$VERUS_RUST" --profile minimal
+            fi
+          fi
+          cargo verus verify -p tachyon-policy
+
+  rust-macos:
+    name: macOS Build, Tests & Binary Telemetry Audit
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Validate shell scripts & Homebrew Casks syntax
+        run: |
+          bash -n scripts/*.sh .githooks/*
+          ruby -c homebrew/Casks/*.rb
+
+      - name: Run workspace unit tests (warnings denied)
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo test --workspace --locked
+
+      - name: Build release workspace (warnings denied)
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo build --release --workspace --locked
+
+      - name: Verify zero-telemetry & Mach-O linkage
+        run: ./scripts/verify_no_telemetry.sh --workspace --require-binary

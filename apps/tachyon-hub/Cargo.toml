@@ -107,6 +107,10 @@ block2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 libc.workspace = true
+tachyon-policy.workspace = true
+tachyon-core.workspace = true
+tachyon-i18n.workspace = true
+tachyon-ui.workspace = true
 
 [lints]
 workspace = true

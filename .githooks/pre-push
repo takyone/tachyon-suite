@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+cd "$ROOT_DIR"
+
+export PATH="$HOME/.local/bin:$PATH"
+STRICT_FORMAL="${TACHYON_STRICT_FORMAL:-0}"
+
+echo "==> [pre-push] 1/4 Full workspace unit tests (warnings denied)..."
+RUSTFLAGS="-D warnings" cargo test --workspace --locked
+
+echo "==> [pre-push] 2/4 Zero-telemetry & boundary audit..."
+./scripts/verify_no_telemetry.sh --workspace
+
+echo "==> [pre-push] 3/4 sTLA+ state-machine model checks (all specs)..."
+if command -v stla >/dev/null 2>&1; then
+  SPEC_COUNT=0
+  for spec in specs/*.tla; do
+    cfg="${spec%.tla}.cfg"
+    if [[ -f "$cfg" ]]; then
+      SPEC_COUNT=$((SPEC_COUNT + 1))
+      echo "  -> Checking $spec"
+      stla tlc -cleanup -config "$cfg" "$spec"
+    fi
+  done
+  if [[ "$SPEC_COUNT" -lt 7 ]]; then
+    echo "Error: expected at least 7 sTLA+ specs in specs/, found $SPEC_COUNT" >&2
+    exit 1
+  fi
+elif [[ "$STRICT_FORMAL" == "1" ]]; then
+  echo "Error: stla is required when TACHYON_STRICT_FORMAL=1. Run ./scripts/bootstrap-verify-tools.sh --install-stla" >&2
+  exit 1
+else
+  echo "Note: stla not installed; run './scripts/bootstrap-verify-tools.sh' to enable local sTLA+ checks (or set TACHYON_STRICT_FORMAL=1)."
+fi
+
+echo "==> [pre-push] 4/4 Verus proof verification (crates/tachyon-policy)..."
+if command -v cargo-verus >/dev/null 2>&1; then
+  cargo verus verify -p tachyon-policy
+elif [[ "$STRICT_FORMAL" == "1" ]]; then
+  echo "Error: cargo-verus is required when TACHYON_STRICT_FORMAL=1. Run ./scripts/bootstrap-verify-tools.sh --install-verus" >&2
+  exit 1
+else
+  echo "Note: cargo-verus not installed; run './scripts/bootstrap-verify-tools.sh' to enable local Verus checks (or set TACHYON_STRICT_FORMAL=1)."
+fi
+
+echo "✓ pre-push checks passed."

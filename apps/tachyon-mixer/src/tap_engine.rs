@@ -4,12 +4,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use tachyon_core::paths::TachyonApp;
+
 use crate::config::{AppVolumePref, MixerConfig};
 use crate::coreaudio::{
     self, AudioBufferList, AudioDeviceID, AudioDeviceIOProcID, AudioObjectID,
     AudioObjectPropertyAddress, AudioTimeStamp, OSStatus, MAX_AUDIO_BUFFERS,
 };
 use crate::dsp::{self, GainState};
+use crate::i18n::MixerMsg;
 use crate::process::{self, AudioApp};
 
 /// How long an app that just made a sound (e.g., a 0.4s notification chime) stays
@@ -69,11 +72,11 @@ impl ActiveTap {
         }
 
         let seq = NEXT_AGG_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let tap_name = format!("FeatherMixer Tap {app_key}");
+        let tap_name = format!("TachyonMixer Tap {app_key}");
         let (tap_id, tap_uuid) = coreaudio::create_process_tap(&tap_name, &process_object_ids)?;
 
-        let agg_name = format!("FeatherMixer-{seq}");
-        let agg_uid = format!("com.takyone.feathermixer.agg.{seq}.{tap_uuid}");
+        let agg_name = format!("TachyonMixer-{seq}");
+        let agg_uid = format!("{}.agg.{seq}.{tap_uuid}", TachyonApp::Mixer.bundle_id());
 
         let agg_id = match coreaudio::create_tap_aggregate_device(
             &agg_name,
@@ -205,12 +208,11 @@ unsafe extern "C" fn coreaudio_property_listener(
         }
     }
 
-    if trigger_wakeup {
-        if let Some(wakeup) = flags.wakeup_fn {
-            if !flags.wakeup_scheduled.swap(true, Ordering::AcqRel) {
-                wakeup();
-            }
-        }
+    if trigger_wakeup
+        && let Some(wakeup) = flags.wakeup_fn
+        && !flags.wakeup_scheduled.swap(true, Ordering::AcqRel)
+    {
+        wakeup();
     }
     0
 }
@@ -344,7 +346,7 @@ impl TapEngine {
     pub fn current_output_device_name(&self) -> String {
         coreaudio::default_output_device()
             .map(coreaudio::device_name)
-            .unwrap_or_else(|_| "No Output Device".to_string())
+            .unwrap_or_else(|_| MixerMsg::NoOutputDevice.t().to_string())
     }
 
     pub fn any_tap_looks_silenced(&self) -> bool {

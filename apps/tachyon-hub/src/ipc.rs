@@ -33,7 +33,7 @@ use crate::search_engine::{
     HybridSearchIndex, ScoringPreset, SearchDoc, SearchGroup, SearchQueryOptions,
 };
 
-pub const IPC_PROTOCOL: &str = "featherhub.ipc/v1";
+pub const IPC_PROTOCOL: &str = "tachyonhub.ipc/v1";
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_CONCURRENT_CONNECTIONS: usize = 8;
@@ -50,7 +50,7 @@ const DEFAULT_JOB_LOG_LINES: usize = 100;
 const MAX_JOB_LOG_BYTES: usize = 128_000;
 const MAX_JOB_PROBE_TIMEOUT_MS: u64 = 12_000;
 
-pub const MCP_UNAVAILABLE_MESSAGE: &str = "FeatherHub MCP serving is currently OFF or FeatherHub.app is not running. Enable 'Serve MCP' in FeatherHub → MCP & Agent Settings.";
+pub const MCP_UNAVAILABLE_MESSAGE: &str = "TachyonHub MCP serving is currently OFF or TachyonHub.app is not running. Enable 'Serve MCP' in TachyonHub → MCP & Agent Settings.";
 
 fn default_true() -> bool {
     true
@@ -369,14 +369,9 @@ impl IpcResponse {
 // ============================================================================
 
 /// Default local Unix domain socket path:
-/// `~/Library/Application Support/FeatherHub/ipc.sock`
+/// `~/Library/Application Support/TachyonHub/ipc.sock`
 pub fn default_ipc_socket_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-    PathBuf::from(home)
-        .join("Library")
-        .join("Application Support")
-        .join("FeatherHub")
-        .join("ipc.sock")
+    crate::config::ipc_socket_path()
 }
 
 fn ensure_secure_parent_dir(socket_path: &Path) -> Result<(), String> {
@@ -624,7 +619,7 @@ fn spawn_listener_thread(
 ) -> Result<thread::JoinHandle<()>, String> {
     let active_connections = Arc::new(AtomicUsize::new(0));
     thread::Builder::new()
-        .name("featherhub-ipc".to_string())
+        .name("tachyonhub-ipc".to_string())
         .spawn(move || {
             if shutdown
                 .as_ref()
@@ -673,7 +668,7 @@ fn spawn_listener_thread(
                 let refresh_cl = on_refresh.clone();
 
                 let spawn_res = thread::Builder::new()
-                    .name("featherhub-ipc-conn".to_string())
+                    .name("tachyonhub-ipc-conn".to_string())
                     .spawn(move || {
                         let _guard = guard;
                         handle_client_stream(stream, &state_cl, &focus_cl, refresh_cl.as_ref());
@@ -1477,7 +1472,7 @@ fn handle_focus_activity(
         return IpcResponse::err(
             id,
             "PERMISSION_DENIED",
-            "Target activity is hidden by FeatherHub privacy policy",
+            "Target activity is hidden by TachyonHub privacy policy",
         );
     }
 
@@ -1599,7 +1594,7 @@ where
     let cancel_cl = Arc::clone(&cancel);
     let done_cl = Arc::clone(&done);
     let watchdog = thread::Builder::new()
-        .name("featherhub-ipc-watchdog".to_string())
+        .name("tachyonhub-ipc-watchdog".to_string())
         .spawn(move || {
             let (lock, cvar) = &*done_cl;
             let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -2887,7 +2882,7 @@ fn handle_jobs_rpc_with(
                         if affects_gateway {
                             let jobs_for_sync = all_saved.clone();
                             let _ = thread::Builder::new()
-                                .name("featherhub-gw-sync".to_string())
+                                .name("tachyonhub-gw-sync".to_string())
                                 .spawn(move || {
                                     mcp_gateway::shared_gateway()
                                         .sync_standby_servers(&jobs_for_sync);
@@ -2949,7 +2944,7 @@ fn handle_jobs_rpc_with(
                         {
                             let updated_jobs = jobs::load_declarative_jobs();
                             let _ = thread::Builder::new()
-                                .name("featherhub-gw-sync".to_string())
+                                .name("tachyonhub-gw-sync".to_string())
                                 .spawn(move || {
                                     mcp_gateway::shared_gateway()
                                         .sync_standby_servers(&updated_jobs);
@@ -3113,7 +3108,7 @@ fn handle_gateway_rpc_with(
         return IpcResponse::err(
             id,
             "PERMISSION_DENIED",
-            "This agent pairing profile is disabled or unknown in FeatherHub MCP & Agent Settings.",
+            "This agent pairing profile is disabled or unknown in TachyonHub MCP & Agent Settings.",
         );
     };
 
@@ -4111,7 +4106,7 @@ fn handle_hub_search_with(
                     };
 
                     let uri = format!(
-                        "fhub://services/{}/{}",
+                        "tyhub://services/{}/{}",
                         service_uri_segment(job.kind),
                         job.id
                     );
@@ -4197,7 +4192,7 @@ fn handle_hub_search_with(
                         status: status_str.to_string(),
                         action_hint: json!({
                             "mcp_tool": "get_job_status",
-                            "cli": format!("fhub jobs status {}", job.id),
+                            "cli": format!("tyhub jobs status {}", job.id),
                         }),
                         meta: json!({
                             "job_kind": job.kind.as_str(),
@@ -4280,7 +4275,7 @@ fn handle_hub_search_with(
                         hit.description.clone()
                     };
                     let schema_terms = extract_json_schema_terms(&hit.input_schema);
-                    let uri = format!("fhub://services/mcp/{}/{}", hit.server_id, hit.tool_name);
+                    let uri = format!("tyhub://services/mcp/{}/{}", hit.server_id, hit.tool_name);
                     let prior_boost = if hit.expose_mode == "direct" { 120 } else { 90 };
                     let subtitle = if safe_desc.trim().is_empty() {
                         format!("{} ({})", hit.server_title, hit.expose_mode)
@@ -4324,7 +4319,7 @@ fn handle_hub_search_with(
                         action_hint: json!({
                             "mcp_tool": "gateway_call_tool",
                             "cli": format!(
-                                "fhub gateway call {} {} --args '{{}}'",
+                                "tyhub gateway call {} {} --args '{{}}'",
                                 hit.server_id, hit.tool_name
                             ),
                         }),
@@ -4377,7 +4372,7 @@ fn handle_hub_search_with(
                         &g_extra,
                     );
 
-                    let uri = format!("fhub://context/activity/{}", act.id);
+                    let uri = format!("tyhub://context/activity/{}", act.id);
                     let prior_boost = status_str_to_activity_status(&act.status).score_boost();
                     let subtitle = if !act.subtitle.is_empty() {
                         act.subtitle.clone()
@@ -4420,7 +4415,7 @@ fn handle_hub_search_with(
                         status: act.status,
                         action_hint: json!({
                             "mcp_tool": "focus_activity",
-                            "cli": format!("fhub activity focus {}", act.id),
+                            "cli": format!("tyhub activity focus {}", act.id),
                         }),
                         meta: json!({
                             "provider_id": act.provider_id,
@@ -4469,7 +4464,7 @@ fn handle_hub_search_with(
                         item.source_app.clone()
                     };
 
-                    let uri = format!("fhub://context/clipboard/{}", item.id);
+                    let uri = format!("tyhub://context/clipboard/{}", item.id);
                     let prior_boost = if item.pinned { 80 } else { 30 };
                     let status_str = if item.pinned { "pinned" } else { "recent" };
                     let subtitle = if source_app.trim().is_empty() {
@@ -4502,7 +4497,7 @@ fn handle_hub_search_with(
                         status: status_str.to_string(),
                         action_hint: json!({
                             "mcp_tool": "list_clipboard",
-                            "cli": "fhub clipboard --json",
+                            "cli": "tyhub clipboard --json",
                         }),
                         meta: json!({
                             "source_app": source_app,
@@ -4551,7 +4546,7 @@ fn handle_hub_search_with(
                     } else {
                         format!("{safe_app} — {file_name}")
                     };
-                    let uri = format!("fhub://context/shot/{}", shot.id);
+                    let uri = format!("tyhub://context/shot/{}", shot.id);
                     let prior_boost = if shot.pinned { 70 } else { 25 };
                     let status_str = if shot.pinned {
                         "pinned"
@@ -4599,7 +4594,7 @@ fn handle_hub_search_with(
                         status: status_str.to_string(),
                         action_hint: json!({
                             "mcp_tool": "list_recent_shots",
-                            "cli": "fhub shots --json",
+                            "cli": "tyhub shots --json",
                         }),
                         meta: json!({
                             "media_kind": shot.media_kind,
@@ -4652,7 +4647,7 @@ fn handle_hub_search_with(
                 entries.truncate(80);
 
                 for proc_entry in entries {
-                    let uri = format!("fhub://system/proc/{}", proc_entry.pid);
+                    let uri = format!("tyhub://system/proc/{}", proc_entry.pid);
                     let mem_human = format_memory_bytes(proc_entry.memory_bytes);
                     let cpu_rounded = round_one_decimal(proc_entry.cpu_percent);
                     let prior_boost = if proc_entry.cpu_percent >= 5.0 {
@@ -4699,7 +4694,7 @@ fn handle_hub_search_with(
                         status: "running".to_string(),
                         action_hint: json!({
                             "mcp_tool": "get_system_tasks",
-                            "cli": "fhub procs --json",
+                            "cli": "tyhub procs --json",
                         }),
                         meta: json!({
                             "pid": proc_entry.pid,
@@ -4737,7 +4732,7 @@ fn handle_hub_search_with(
                 let total_human = format_disk_bytes(vol.total_bytes);
                 let free_human = format_disk_bytes(vol.free_bytes);
                 let used_pct = round_one_decimal(vol.used_percent);
-                let uri = "fhub://system/disk/volume".to_string();
+                let uri = "tyhub://system/disk/volume".to_string();
                 let title = "Macintosh HD / System Disk".to_string();
                 let subtitle = format!(
                     "{free_human} free · {used_human} / {total_human} ({used_pct:.1}% used)"
@@ -4778,7 +4773,7 @@ fn handle_hub_search_with(
                     status: status_str,
                     action_hint: json!({
                         "mcp_tool": "disk_volume_summary",
-                        "cli": "fhub disk summary --json",
+                        "cli": "tyhub disk summary --json",
                     }),
                     meta: json!({
                         "mount_path": vol.mount_path,
@@ -4880,12 +4875,12 @@ fn client_read_timeout_for_method(method: &str) -> Duration {
     }
 }
 
-/// Send a single NDJSON RPC request to the default FeatherHub IPC socket.
+/// Send a single NDJSON RPC request to the default TachyonHub IPC socket.
 pub fn send_ipc_request(method: &str, params: Value) -> Result<Value, String> {
     send_ipc_request_at(&default_ipc_socket_path(), method, params)
 }
 
-/// Send a single NDJSON RPC request to the default FeatherHub IPC socket,
+/// Send a single NDJSON RPC request to the default TachyonHub IPC socket,
 /// retrying brief `NotFound` / `ConnectionRefused` transitions (e.g. GUI restarts)
 /// with exponential backoff up to `max_wait`.
 pub fn send_ipc_request_with_retry(
@@ -4956,7 +4951,7 @@ fn send_ipc_request_at_inner(
         }
         Err(e) if e.kind() == ErrorKind::NotFound => {
             return Err(IpcClientError::Unavailable(format!(
-                "FeatherHub IPC socket not found at {}. {}",
+                "TachyonHub IPC socket not found at {}. {}",
                 socket_path.display(),
                 MCP_UNAVAILABLE_MESSAGE
             )));
@@ -4975,13 +4970,13 @@ fn send_ipc_request_at_inner(
             ErrorKind::ConnectionRefused | ErrorKind::NotFound
         ) {
             IpcClientError::Unavailable(format!(
-                "Failed to connect to FeatherHub IPC socket {}: {err}. {}",
+                "Failed to connect to TachyonHub IPC socket {}: {err}. {}",
                 socket_path.display(),
                 MCP_UNAVAILABLE_MESSAGE
             ))
         } else {
             IpcClientError::Other(format!(
-                "Failed to connect to FeatherHub IPC socket {}: {err}. Ensure FeatherHub.app is running.",
+                "Failed to connect to TachyonHub IPC socket {}: {err}. Ensure TachyonHub.app is running.",
                 socket_path.display()
             ))
         }
@@ -5018,12 +5013,12 @@ fn send_ipc_request_at_inner(
         ReadLineOutcome::Line(s) => s,
         ReadLineOutcome::Empty => {
             return Err(IpcClientError::Other(
-                "FeatherHub IPC server closed the connection without replying".to_string(),
+                "TachyonHub IPC server closed the connection without replying".to_string(),
             ));
         }
         ReadLineOutcome::TooLarge => {
             return Err(IpcClientError::Other(
-                "FeatherHub IPC response exceeded size limit".to_string(),
+                "TachyonHub IPC response exceeded size limit".to_string(),
             ));
         }
         ReadLineOutcome::IoError(e) => {
@@ -5034,7 +5029,7 @@ fn send_ipc_request_at_inner(
     };
 
     let resp: IpcResponse = serde_json::from_str(&raw_reply)
-        .map_err(|e| IpcClientError::Other(format!("Invalid JSON response from FeatherHub IPC: {e}")))?;
+        .map_err(|e| IpcClientError::Other(format!("Invalid JSON response from TachyonHub IPC: {e}")))?;
 
     if resp.ok {
         Ok(resp.result.unwrap_or(Value::Null))
@@ -5328,17 +5323,17 @@ mod tests {
         )
         .expect_err("focus denied");
         assert!(e1.contains("PERMISSION_DENIED"), "err={e1}");
-        assert!(e1.contains("allow_focus_actions"), "err={e1}");
+        assert!(e1.contains("Focus actions") && e1.contains("TachyonHub"), "err={e1}");
 
         let e2 = send_ipc_request_at(&srv.socket_path, "list_recent_shots", json!({}))
             .expect_err("shots denied");
         assert!(e2.contains("PERMISSION_DENIED"), "err={e2}");
-        assert!(e2.contains("allow_shots_read"), "err={e2}");
+        assert!(e2.contains("recent shots") && e2.contains("TachyonHub"), "err={e2}");
 
         let e3 = send_ipc_request_at(&srv.socket_path, "list_clipboard", json!({}))
             .expect_err("clipboard denied");
         assert!(e3.contains("PERMISSION_DENIED"), "err={e3}");
-        assert!(e3.contains("allow_clipboard_read"), "err={e3}");
+        assert!(e3.contains("clipboard history") && e3.contains("TachyonHub"), "err={e3}");
 
         // Opt in all three permissions
         {
@@ -5886,9 +5881,9 @@ mod tests {
     }
 
     #[test]
-    fn default_socket_path_points_to_application_support_featherhub() {
+    fn default_socket_path_points_to_application_support_tachyonhub() {
         let path = default_ipc_socket_path();
-        assert!(path.ends_with("Library/Application Support/FeatherHub/ipc.sock"));
+        assert!(path.ends_with("Library/Application Support/TachyonHub/ipc.sock"));
     }
 
     #[test]
@@ -5906,7 +5901,7 @@ mod tests {
             let err = send_ipc_request_at(&srv.socket_path, method, params.clone())
                 .expect_err("jobs read must fail closed by default");
             assert!(err.contains("PERMISSION_DENIED"), "{method}: {err}");
-            assert!(err.contains("allow_jobs_read"), "{method}: {err}");
+            assert!(err.contains("Jobs read access") && err.contains("TachyonHub"), "{method}: {err}");
         }
 
         let control_methods = [
@@ -5930,7 +5925,7 @@ mod tests {
             let err = send_ipc_request_at(&srv.socket_path, method, params.clone())
                 .expect_err("jobs control must fail closed by default");
             assert!(err.contains("PERMISSION_DENIED"), "{method}: {err}");
-            assert!(err.contains("allow_jobs_control"), "{method}: {err}");
+            assert!(err.contains("Jobs control access") && err.contains("TachyonHub"), "{method}: {err}");
         }
 
         // Enabling allow_jobs_read permits read methods while control methods remain denied
@@ -6628,7 +6623,7 @@ done
             let err = send_ipc_request_at(&srv.socket_path, method, params.clone())
                 .expect_err("gateway must fail closed when gateway_enabled=false");
             assert!(err.contains("PERMISSION_DENIED"), "{method}: {err}");
-            assert!(err.contains("gateway_enabled"), "{method}: {err}");
+            assert!(err.contains("MCP Gateway") && err.contains("TachyonHub"), "{method}: {err}");
         }
 
         // Verify audit log recorded denials
@@ -7085,8 +7080,8 @@ done
 
         let mut lazy_db_job = JobDef::new_default(
             JobKind::Mcp,
-            "analytics-mcp".to_string(),
-            "Analytics MCP".to_string(),
+            "metrics-mcp".to_string(),
+            "Metrics MCP".to_string(),
         );
         lazy_db_job.command = format!("/bin/sh '{}'", mock_script_path.display());
         lazy_db_job.gateway_expose = GatewayExposeMode::Lazy;
@@ -7142,7 +7137,7 @@ done
                     },
                     AclRule {
                         effect: RuleEffect::Allow,
-                        service: "analytics-mcp".to_string(),
+                        service: "metrics-mcp".to_string(),
                         tools: vec!["get_*".to_string()],
                         note: None,
                     },
@@ -7231,9 +7226,9 @@ done
         assert!(search_all.ok);
         let all_hits = search_all.result.unwrap()["tools"].as_array().unwrap().clone();
         assert!(all_hits.iter().any(|t| t["server_id"] == "db-mcp" && t["tool_name"] == "get_user"));
-        assert!(all_hits.iter().any(|t| t["server_id"] == "analytics-mcp" && t["tool_name"] == "get_user"));
-        // analytics-mcp only allows get_*, so list_users and drop_* must be excluded
-        assert!(!all_hits.iter().any(|t| t["server_id"] == "analytics-mcp" && t["tool_name"] == "list_users"));
+        assert!(all_hits.iter().any(|t| t["server_id"] == "metrics-mcp" && t["tool_name"] == "get_user"));
+        // metrics-mcp only allows get_*, so list_users and drop_* must be excluded
+        assert!(!all_hits.iter().any(|t| t["server_id"] == "metrics-mcp" && t["tool_name"] == "list_users"));
         assert!(!all_hits.iter().any(|t| t["tool_name"].as_str().unwrap_or("").starts_with("drop_")));
 
         // 4. gateway_call_tool via full IPC dispatch: drop_table blocked with PERMISSION_DENIED + audited
@@ -7345,10 +7340,8 @@ done
         let err = resp.error.expect("permission error");
         assert_eq!(err.code, "PERMISSION_DENIED");
         assert!(
-            err.message.contains("Services")
-                && err.message.contains("Context")
-                && err.message.contains("System")
-                && err.message.contains("FeatherHub MCP & Agent Settings"),
+            err.message.contains("read capability")
+                && err.message.contains("TachyonHub"),
             "msg={}",
             err.message
         );
@@ -7583,14 +7576,14 @@ done
         let results = val["results"].as_array().unwrap();
         let svc_hit = results
             .iter()
-            .find(|r| r["uri"] == "fhub://services/server/api-server")
+            .find(|r| r["uri"] == "tyhub://services/server/api-server")
             .expect("service hit present with canonical server URI");
         assert_eq!(svc_hit["domain"], "services");
         assert_eq!(svc_hit["kind"], "service");
 
         let act_hit = results
             .iter()
-            .find(|r| r["uri"] == "fhub://context/activity/tab:chrome:1")
+            .find(|r| r["uri"] == "tyhub://context/activity/tab:chrome:1")
             .expect("visible chrome tab present");
         assert_eq!(act_hit["domain"], "context");
         assert!(act_hit["title"].as_str().unwrap().contains("[REDACTED]"));
@@ -7598,7 +7591,7 @@ done
 
         let clip_hit = results
             .iter()
-            .find(|r| r["uri"] == "fhub://context/clipboard/clip-secret-1")
+            .find(|r| r["uri"] == "tyhub://context/clipboard/clip-secret-1")
             .expect("clipboard hit present");
         assert_eq!(clip_hit["domain"], "context");
         assert!(clip_hit["title"].as_str().unwrap().contains("Bearer [REDACTED]"));
@@ -7757,13 +7750,13 @@ done
             .unwrap()
             .clone();
         assert!(!param_hits.is_empty());
-        assert_eq!(param_hits[0]["uri"], "fhub://services/mcp/db-mcp/get_user");
+        assert_eq!(param_hits[0]["uri"], "tyhub://services/mcp/db-mcp/get_user");
         assert_eq!(param_hits[0]["domain"], "services");
         assert_eq!(param_hits[0]["kind"], "mcp_tool");
         assert_eq!(param_hits[0]["action_hint"]["mcp_tool"], "gateway_call_tool");
         assert_eq!(
             param_hits[0]["action_hint"]["cli"],
-            "fhub gateway call db-mcp get_user --args '{}'"
+            "tyhub gateway call db-mcp get_user --args '{}'"
         );
         assert_eq!(
             param_hits[0]["meta"]["direct_name"],
@@ -7970,7 +7963,7 @@ done
             .clone();
         assert_eq!(
             exact_hits[0]["uri"],
-            "fhub://services/mcp/docker-mcp/inspect_docker_containers"
+            "tyhub://services/mcp/docker-mcp/inspect_docker_containers"
         );
         assert_eq!(exact_hits[0]["domain"], "services");
         assert_eq!(exact_hits[0]["exact_match"], true);
@@ -7995,10 +7988,10 @@ done
         .unwrap()
         .clone();
         assert_eq!(refresh_count.load(Ordering::SeqCst), 2);
-        assert_eq!(ports_hits[0]["uri"], "fhub://services/server/port-proxy");
+        assert_eq!(ports_hits[0]["uri"], "tyhub://services/server/port-proxy");
         assert_eq!(ports_hits[0]["domain"], "services");
         assert_eq!(ports_hits[0]["action_hint"]["mcp_tool"], "get_job_status");
-        assert_eq!(ports_hits[0]["action_hint"]["cli"], "fhub jobs status port-proxy");
+        assert_eq!(ports_hits[0]["action_hint"]["cli"], "tyhub jobs status port-proxy");
 
         // Verify all 4 JobKind URI segments (server, mcp, cron, script) + on_refresh not fired for service-only
         let svc_only_req = json!({
@@ -8028,12 +8021,12 @@ done
             .iter()
             .filter_map(|h| h["uri"].as_str())
             .collect();
-        assert!(svc_uris.contains(&"fhub://services/server/port-proxy"));
-        assert!(svc_uris.contains(&"fhub://services/mcp/docker-mcp"));
-        assert!(svc_uris.contains(&"fhub://services/cron/clock-sync"));
-        assert!(svc_uris.contains(&"fhub://services/script/release-script"));
+        assert!(svc_uris.contains(&"tyhub://services/server/port-proxy"));
+        assert!(svc_uris.contains(&"tyhub://services/mcp/docker-mcp"));
+        assert!(svc_uris.contains(&"tyhub://services/cron/clock-sync"));
+        assert!(svc_uris.contains(&"tyhub://services/script/release-script"));
 
-        // 5. System procs search via canonical "proc" AND legacy "task" alias -> emits "proc" + fhub://system/proc/<pid>
+        // 5. System procs search via canonical "proc" AND legacy "task" alias -> emits "proc" + tyhub://system/proc/<pid>
         {
             let mut w = state.write().unwrap();
             w.permissions.allow_tasks_read = true;
@@ -8054,11 +8047,11 @@ done
             let proc_hits = proc_val["results"].as_array().unwrap();
             assert!(!proc_hits.is_empty());
             assert!(proc_hits.len() <= 5);
-            assert!(proc_hits[0]["uri"].as_str().unwrap().starts_with("fhub://system/proc/"));
+            assert!(proc_hits[0]["uri"].as_str().unwrap().starts_with("tyhub://system/proc/"));
             assert_eq!(proc_hits[0]["domain"], "system");
             assert_eq!(proc_hits[0]["kind"], "proc");
             assert_eq!(proc_hits[0]["action_hint"]["mcp_tool"], "get_system_tasks");
-            assert_eq!(proc_hits[0]["action_hint"]["cli"], "fhub procs --json");
+            assert_eq!(proc_hits[0]["action_hint"]["cli"], "tyhub procs --json");
         }
         {
             let mut w = state.write().unwrap();
@@ -8080,7 +8073,7 @@ done
                 .clone();
         assert_eq!(
             running_hits[0]["uri"],
-            "fhub://services/mcp/docker-mcp/inspect_docker_containers"
+            "tyhub://services/mcp/docker-mcp/inspect_docker_containers"
         );
 
         // 3. Japanese / CJK queries: "時計" finds both clock activity and clock cron; "クリップ" finds clipboard!
@@ -8105,8 +8098,8 @@ done
             .iter()
             .filter_map(|h| h["uri"].as_str())
             .collect();
-        assert!(clock_uris.contains(&"fhub://context/activity/safari:clock:1"));
-        assert!(clock_uris.contains(&"fhub://services/cron/clock-sync"));
+        assert!(clock_uris.contains(&"tyhub://context/activity/safari:clock:1"));
+        assert!(clock_uris.contains(&"tyhub://services/cron/clock-sync"));
 
         let cjk_clip_req = json!({
             "id": 34,
@@ -8122,7 +8115,7 @@ done
                 .unwrap()
                 .clone();
         assert!(!cjk_clip_hits.is_empty(), "expected clipboard hit for クリップ");
-        assert_eq!(cjk_clip_hits[0]["uri"], "fhub://context/clipboard/clip-note-1");
+        assert_eq!(cjk_clip_hits[0]["uri"], "tyhub://context/clipboard/clip-note-1");
         assert_eq!(cjk_clip_hits[0]["domain"], "context");
 
         // 4. Empty-query discovery sweep ranks by prior_boost (attention activity 240 ranks #1)
@@ -8140,14 +8133,14 @@ done
         let empty_hits = empty_val["results"].as_array().unwrap();
         assert!(empty_hits.len() >= 6);
         assert_eq!(
-            empty_hits[0]["uri"], "fhub://context/activity/amx:urgent-1",
+            empty_hits[0]["uri"], "tyhub://context/activity/amx:urgent-1",
             "attention activity (prior_boost=240) must lead discovery sweep"
         );
         // Verify shot URI format as well
         assert!(
             empty_hits
                 .iter()
-                .any(|h| h["uri"] == "fhub://context/shot/shot-ui-1" && h["domain"] == "context"),
+                .any(|h| h["uri"] == "tyhub://context/shot/shot-ui-1" && h["domain"] == "context"),
             "expected canonical context/shot URI in discovery sweep: {empty_hits:?}"
         );
         // Verify audit summary format: "{n} results ({kinds})"
@@ -8211,7 +8204,7 @@ done
             );
             let hits = val["results"].as_array().unwrap();
             assert_eq!(hits.len(), 1);
-            assert_eq!(hits[0]["uri"], "fhub://services/server/web-app");
+            assert_eq!(hits[0]["uri"], "tyhub://services/server/web-app");
             assert_eq!(hits[0]["domain"], "services");
         }
 
@@ -8289,11 +8282,11 @@ done
             );
             let hits = disk_val["results"].as_array().unwrap();
             assert_eq!(hits.len(), 1, "expected 1 disk volume hit for query '{q}'");
-            assert_eq!(hits[0]["uri"], "fhub://system/disk/volume");
+            assert_eq!(hits[0]["uri"], "tyhub://system/disk/volume");
             assert_eq!(hits[0]["domain"], "system");
             assert_eq!(hits[0]["kind"], "disk");
             assert_eq!(hits[0]["action_hint"]["mcp_tool"], "disk_volume_summary");
-            assert_eq!(hits[0]["action_hint"]["cli"], "fhub disk summary --json");
+            assert_eq!(hits[0]["action_hint"]["cli"], "tyhub disk summary --json");
             assert!(hits[0]["meta"]["total_bytes"].as_u64().unwrap() > 0);
             assert!(hits[0]["meta"]["used_bytes"].is_u64());
             assert!(hits[0]["meta"]["free_bytes"].is_u64());
@@ -8330,8 +8323,8 @@ done
             .iter()
             .filter_map(|h| h["uri"].as_str())
             .collect();
-        assert!(inter_uris.contains(&"fhub://system/disk/volume"));
-        assert!(inter_uris.contains(&"fhub://services/server/web-app"));
+        assert!(inter_uris.contains(&"tyhub://system/disk/volume"));
+        assert!(inter_uris.contains(&"tyhub://services/server/web-app"));
 
         // Disjoint intersection (scopes=["services"], kinds=["disk"]) -> 0 results cleanly
         let disjoint_req = json!({
@@ -8825,7 +8818,7 @@ printf '{"ok":true,"received":%s,"secret":"sk-live-secret1234567890"}\n' "$input
         assert_eq!(search_hits.len(), 1);
         assert_eq!(
             search_hits[0]["uri"],
-            "fhub://services/mcp/virtual-calc/compute_json"
+            "tyhub://services/mcp/virtual-calc/compute_json"
         );
         assert_eq!(search_hits[0]["meta"]["is_virtual"], true);
 

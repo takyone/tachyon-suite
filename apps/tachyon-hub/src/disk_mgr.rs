@@ -1,4 +1,4 @@
-//! Native, zero-idle-CPU macOS Disk Usage & Spotlight File Search backend for FeatherHub.
+//! Native, zero-idle-CPU macOS Disk Usage & Spotlight File Search backend for TachyonHub.
 //!
 //! - Volume statistics via `libc::statvfs` + `libc::statfs` (`< 0.1ms`).
 //! - Iterative directory size scanning (`st_blocks * 512`, hardlink deduplication by `(st_dev, st_ino)`,
@@ -203,7 +203,7 @@ const LARGE_DOWNLOAD_MIN_BYTES: u64 = 100_000_000;
 const MAX_LARGE_DOWNLOAD_FINDINGS: usize = 5;
 const DIAGNOSE_MAX_ENTRIES_PER_TARGET: u64 = 400_000;
 const READ_ONLY_CLEANUP_NOTE: &str =
-    "Read-only diagnostic report. FeatherHub MCP never deletes or trashes files automatically.";
+    "Read-only diagnostic report. TachyonHub MCP never deletes or trashes files automatically.";
 
 #[derive(Debug, Clone)]
 pub struct DiskScanSnapshot {

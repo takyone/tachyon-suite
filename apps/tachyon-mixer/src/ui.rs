@@ -7,27 +7,40 @@ use std::time::Instant;
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Sel};
-use objc2::{define_class, msg_send, sel, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSBezierPath, NSButton, NSColor, NSEvent, NSEventMask,
-    NSEventModifierFlags, NSEventType, NSFont, NSImage, NSImageScaling, NSImageView,
-    NSLineBreakMode, NSLineCapStyle, NSMenu, NSMenuItem, NSPanel, NSRunningApplication, NSScreen, NSScrollView,
-    NSSquareStatusItemLength, NSStatusBar, NSStatusItem, NSTextAlignment, NSTextField,
-    NSTrackingArea, NSTrackingAreaOptions, NSView, NSVisualEffectBlendingMode,
-    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindowCollectionBehavior,
-    NSWindowStyleMask, NSWorkspace,
+    NSApplication, NSBezierPath, NSButton, NSColor, NSControlStateValueOff, NSControlStateValueOn,
+    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSFont, NSImage, NSImageScaling,
+    NSImageView, NSLineBreakMode, NSLineCapStyle, NSMenu, NSMenuItem, NSRunningApplication,
+    NSScreen, NSScrollView, NSSquareStatusItemLength, NSStatusBar, NSStatusItem, NSTextAlignment,
+    NSTextField, NSTrackingArea, NSTrackingAreaOptions, NSView, NSVisualEffectView,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{
     NSDistributedNotificationCenter, NSMutableDictionary, NSNotification, NSNumber, NSObject,
-    NSObjectProtocol, NSString, NSTimer, NSURL,
+    NSObjectProtocol, NSString, NSTimer,
 };
 use objc2_quartz_core::CATransaction;
+use tachyon_core::ipc_contract::{
+    LEGACY_MIXER_SET_VOLUME_NOTIF, LEGACY_MIXER_STATE_CHANGED_NOTIF, MIXER_SET_VOLUME_NOTIF,
+    MIXER_STATE_CHANGED_NOTIF, SUITE_LANGUAGE_CHANGED_NOTIF,
+};
+use tachyon_core::paths::TachyonApp;
+use tachyon_core::tcc::{PrivacyPane, open_privacy_pane};
+use tachyon_i18n::{
+    LanguagePref, broadcast_language_changed, current_pref, init_from_disk, set_and_save_pref,
+    set_current_pref,
+};
+use tachyon_policy::clamp_volume_scalar;
+use tachyon_ui::{
+    KeyablePanel, PillStyle, TachyonPillButton, TachyonVolumeSlider, make_divider,
+    make_glass_backdrop, make_label, tokens,
+};
 
-use crate::config::AppVolumePref;
+use crate::config::{AppVolumePref, MAX_VOLUME};
 use crate::coreaudio;
+use crate::i18n::{MixerMsg, footer_apps_adjusted, status_tooltip_active};
 use crate::process::AudioApp;
-use crate::slider::FeatherSlider;
 use crate::tap_engine::TapEngine;
 
 const PANEL_WIDTH: f64 = 324.0;
@@ -35,12 +48,14 @@ const HEADER_HEIGHT: f64 = 46.0;
 const MASTER_SECTION_HEIGHT: f64 = 52.0;
 const PERM_BANNER_HEIGHT: f64 = 32.0;
 const FOOTER_HEIGHT: f64 = 34.0;
+const APPS_HEADER_HEIGHT: f64 = 22.0;
 const ROW_HEIGHT: f64 = 58.0;
 const ROW_PAD_Y: f64 = 6.0;
 const TOGGLE_ROW_HEIGHT: f64 = 30.0;
-const NO_ACTIVE_HEIGHT: f64 = 44.0;
-const MAX_BODY_HEIGHT: f64 = 5.0 * ROW_HEIGHT + TOGGLE_ROW_HEIGHT + ROW_PAD_Y * 2.0;
-const EMPTY_BODY_HEIGHT: f64 = 76.0;
+const NO_ACTIVE_HEIGHT: f64 = 40.0;
+const MAX_BODY_HEIGHT: f64 =
+    APPS_HEADER_HEIGHT + 5.0 * ROW_HEIGHT + TOGGLE_ROW_HEIGHT + ROW_PAD_Y * 2.0;
+const EMPTY_BODY_HEIGHT: f64 = 88.0;
 
 // === Zero-polling GCD main-queue bridge for CoreAudio push notifications ===
 unsafe extern "C" {
@@ -53,7 +68,7 @@ unsafe extern "C" {
 }
 
 thread_local! {
-    static CONTROLLER_WEAK: RefCell<Option<Weak<FeatherMixerController>>> = const { RefCell::new(None) };
+    static CONTROLLER_WEAK: RefCell<Option<Weak<TachyonMixerController>>> = const { RefCell::new(None) };
 }
 
 fn schedule_coreaudio_wakeup() {
@@ -70,13 +85,14 @@ unsafe extern "C" fn on_coreaudio_wakeup_main(_ctx: *mut c_void) {
     }
 }
 
-// === Quiet Apple-style icon-only / text hover button ===
+// === Quiet obsidian icon hover button (for SF Symbol mute & menu controls) ===
 pub struct IconHoverIvars {
     hovered: Cell<bool>,
 }
 
 define_class!(
     #[unsafe(super(NSButton))]
+    #[name = "TachyonMixerIconHoverButton"]
     #[thread_kind = MainThreadOnly]
     #[ivars = IconHoverIvars]
     pub struct IconHoverButton;
@@ -137,7 +153,7 @@ impl IconHoverButton {
             CATransaction::begin();
             CATransaction::setDisableActions(true);
             if self.ivars().hovered.get() {
-                let bg = NSColor::labelColor().colorWithAlphaComponent(0.09).CGColor();
+                let bg = tokens::srgb_color(tokens::RGB_BORDER_HAIRLINE, 0.11).CGColor();
                 layer.setBackgroundColor(Some(&bg));
             } else {
                 layer.setBackgroundColor(None);
@@ -157,6 +173,7 @@ pub struct DisclosureRowIvars {
 
 define_class!(
     #[unsafe(super(NSView))]
+    #[name = "TachyonMixerDisclosureRowView"]
     #[thread_kind = MainThreadOnly]
     #[ivars = DisclosureRowIvars]
     pub struct DisclosureRowView;
@@ -200,11 +217,12 @@ define_class!(
         fn draw_rect(&self, _dirty: CGRect) {
             let bounds = self.bounds();
             if self.ivars().hovered.get() {
-                let bg_path =
-                    NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, 8.0, 8.0);
-                NSColor::labelColor()
-                    .colorWithAlphaComponent(0.065)
-                    .setFill();
+                let bg_path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+                    bounds,
+                    tokens::RADIUS_CONTROL,
+                    tokens::RADIUS_CONTROL,
+                );
+                tokens::srgb_color(tokens::RGB_BORDER_HAIRLINE, 0.08).setFill();
                 bg_path.fill();
             }
 
@@ -223,7 +241,7 @@ define_class!(
             }
             chev.setLineWidth(1.45);
             chev.setLineCapStyle(NSLineCapStyle::Round);
-            NSColor::secondaryLabelColor().setStroke();
+            tokens::text_secondary().setStroke();
             chev.stroke();
         }
     }
@@ -233,6 +251,7 @@ impl DisclosureRowView {
     fn new(
         mtm: MainThreadMarker,
         frame: CGRect,
+        title: &str,
         count: usize,
         expanded: bool,
         target: &NSObject,
@@ -250,19 +269,26 @@ impl DisclosureRowView {
         let h = frame.size.height;
         let title_lbl = make_label(
             mtm,
-            "Other Apps",
-            CGRect::new(CGPoint::new(26.0, (h - 15.0) / 2.0), CGSize::new(w - 72.0, 15.0)),
+            title,
+            CGRect::new(
+                CGPoint::new(26.0, (h - 15.0) / 2.0),
+                CGSize::new(w - 72.0, 15.0),
+            ),
             NSFont::systemFontOfSize_weight(11.5, 0.15),
-            NSColor::secondaryLabelColor(),
+            tokens::text_secondary(),
         );
+        title_lbl.setUsesSingleLineMode(true);
         view.addSubview(&title_lbl);
 
         let count_lbl = make_label(
             mtm,
             &count.to_string(),
-            CGRect::new(CGPoint::new(w - 40.0, (h - 15.0) / 2.0), CGSize::new(28.0, 15.0)),
+            CGRect::new(
+                CGPoint::new(w - 40.0, (h - 15.0) / 2.0),
+                CGSize::new(28.0, 15.0),
+            ),
             NSFont::monospacedDigitSystemFontOfSize_weight(11.0, 0.1),
-            NSColor::tertiaryLabelColor(),
+            tokens::text_muted(),
         );
         count_lbl.setAlignment(NSTextAlignment::Right);
         view.addSubview(&count_lbl);
@@ -284,13 +310,14 @@ impl DisclosureRowView {
     }
 }
 
-// === Subtle Control Center hoverable row container (no heavy boxes!) ===
+// === Subtle hoverable row container for per-app sliders ===
 pub struct HoverRowIvars {
     hovered: Cell<bool>,
 }
 
 define_class!(
     #[unsafe(super(NSView))]
+    #[name = "TachyonMixerHoverRowView"]
     #[thread_kind = MainThreadOnly]
     #[ivars = HoverRowIvars]
     pub struct HoverRowView;
@@ -320,7 +347,7 @@ impl HoverRowView {
         let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         view.setWantsLayer(true);
         if let Some(layer) = view.layer() {
-            layer.setCornerRadius(10.0);
+            layer.setCornerRadius(tokens::RADIUS_PILL);
             layer.setMasksToBounds(true);
         }
         let opts = NSTrackingAreaOptions::MouseEnteredAndExited
@@ -344,7 +371,7 @@ impl HoverRowView {
             CATransaction::begin();
             CATransaction::setDisableActions(true);
             if self.ivars().hovered.get() {
-                let bg = NSColor::labelColor().colorWithAlphaComponent(0.055).CGColor();
+                let bg = tokens::srgb_color(tokens::RGB_BORDER_HAIRLINE, 0.065).CGColor();
                 layer.setBackgroundColor(Some(&bg));
             } else {
                 layer.setBackgroundColor(None);
@@ -358,12 +385,12 @@ struct RowWidgets {
     app_key: String,
     percent_label: Retained<NSTextField>,
     mute_button: Retained<IconHoverButton>,
-    slider: Retained<FeatherSlider>,
+    slider: Retained<TachyonVolumeSlider>,
 }
 
 pub struct MixerControllerIvars {
     status_item: Retained<NSStatusItem>,
-    panel: Retained<NSPanel>,
+    panel: Retained<KeyablePanel>,
     effect_view: Retained<NSVisualEffectView>,
     device_icon: Retained<NSImageView>,
     device_label: Retained<NSTextField>,
@@ -372,14 +399,14 @@ pub struct MixerControllerIvars {
     master_title: Retained<NSTextField>,
     master_percent: Retained<NSTextField>,
     master_mute_btn: Retained<IconHoverButton>,
-    master_slider: Retained<FeatherSlider>,
+    master_slider: Retained<TachyonVolumeSlider>,
     master_divider: Retained<NSView>,
-    perm_banner: Retained<IconHoverButton>,
+    perm_banner: Retained<TachyonPillButton>,
     scroll_view: Retained<NSScrollView>,
     rows_container: Retained<NSView>,
     footer_divider: Retained<NSView>,
     footer_status: Retained<NSTextField>,
-    reset_btn: Retained<IconHoverButton>,
+    reset_btn: Retained<TachyonPillButton>,
     more_btn: Retained<IconHoverButton>,
     row_widgets: RefCell<Vec<RowWidgets>>,
     engine: RefCell<TapEngine>,
@@ -393,13 +420,14 @@ pub struct MixerControllerIvars {
 
 define_class!(
     #[unsafe(super(NSObject))]
+    #[name = "TachyonMixerController"]
     #[thread_kind = MainThreadOnly]
     #[ivars = MixerControllerIvars]
-    pub struct FeatherMixerController;
+    pub struct TachyonMixerController;
 
-    unsafe impl NSObjectProtocol for FeatherMixerController {}
+    unsafe impl NSObjectProtocol for TachyonMixerController {}
 
-    impl FeatherMixerController {
+    impl TachyonMixerController {
         #[unsafe(method(onStatusButtonClicked:))]
         fn on_status_button_clicked(&self, _sender: Option<&NSObject>) {
             let mtm = MainThreadMarker::from(self);
@@ -426,9 +454,9 @@ define_class!(
         }
 
         #[unsafe(method(onMasterSliderChanged:))]
-        fn on_master_slider_changed(&self, sender: Option<&FeatherSlider>) {
+        fn on_master_slider_changed(&self, sender: Option<&TachyonVolumeSlider>) {
             let Some(slider) = sender else { return };
-            let vol = slider.value().clamp(0.0, 1.0);
+            let vol = clamp_volume_scalar(slider.value(), 1.0) as f32;
             let cur = coreaudio::get_default_master_volume();
             let muted = if cur.muted && vol > 0.01 {
                 coreaudio::set_default_master_mute(false);
@@ -465,11 +493,12 @@ define_class!(
         }
 
         #[unsafe(method(onSliderChanged:))]
-        fn on_slider_changed(&self, sender: Option<&FeatherSlider>) {
+        fn on_slider_changed(&self, sender: Option<&TachyonVolumeSlider>) {
             let mtm = MainThreadMarker::from(self);
             let Some(slider) = sender else { return };
             let idx = slider.slider_tag() as usize;
-            let vol = slider.value();
+            let vol = clamp_volume_scalar(slider.value(), MAX_VOLUME as f64) as f32;
+            let should_save = slider.is_final();
 
             let (app_key, muted) = {
                 let rows = self.ivars().row_widgets.borrow();
@@ -492,10 +521,11 @@ define_class!(
                 .borrow_mut()
                 .insert(app_key.clone());
 
-            self.ivars()
-                .engine
-                .borrow_mut()
-                .set_app_pref(&app_key, AppVolumePref::clamped(vol, muted));
+            self.ivars().engine.borrow_mut().set_app_pref_with_save(
+                &app_key,
+                AppVolumePref::clamped(vol, muted),
+                should_save,
+            );
             self.broadcast_volume_state(&app_key, vol, muted);
             self.update_header_and_footer();
             self.update_status_icon(mtm);
@@ -543,11 +573,7 @@ define_class!(
         #[unsafe(method(onOpenAudioPermClicked:))]
         fn on_open_audio_perm_clicked(&self, _sender: Option<&NSObject>) {
             self.close_panel();
-            if let Some(url) = NSURL::URLWithString(&NSString::from_str(
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-            )) {
-                NSWorkspace::sharedWorkspace().openURL(&url);
-            }
+            let _ = open_privacy_pane(PrivacyPane::ScreenRecording);
         }
 
         #[unsafe(method(onExternalMediaNotification:))]
@@ -573,8 +599,8 @@ define_class!(
             self.update_status_icon(mtm);
         }
 
-        /// Remote per-app volume command from companion Feather apps (e.g. FeatherNotch)
-        /// so only FeatherMixer owns Core Audio Process Taps (zero double-audio!).
+        /// Remote per-app volume command from companion Tachyon/legacy apps (e.g. TachyonNotch)
+        /// so only TachyonMixer owns Core Audio Process Taps (zero double-audio!).
         #[unsafe(method(onRemoteSetVolume:))]
         fn on_remote_set_volume(&self, note: &NSNotification) {
             let mtm = MainThreadMarker::from(self);
@@ -649,6 +675,50 @@ define_class!(
             }
         }
 
+        #[unsafe(method(onLanguageSystemClicked:))]
+        fn on_language_system_clicked(&self, _sender: Option<&NSObject>) {
+            let mtm = MainThreadMarker::from(self);
+            self.apply_language_pref(mtm, LanguagePref::System);
+        }
+
+        #[unsafe(method(onLanguageEnClicked:))]
+        fn on_language_en_clicked(&self, _sender: Option<&NSObject>) {
+            let mtm = MainThreadMarker::from(self);
+            self.apply_language_pref(mtm, LanguagePref::En);
+        }
+
+        #[unsafe(method(onLanguageJaClicked:))]
+        fn on_language_ja_clicked(&self, _sender: Option<&NSObject>) {
+            let mtm = MainThreadMarker::from(self);
+            self.apply_language_pref(mtm, LanguagePref::Ja);
+        }
+
+        #[unsafe(method(onSuiteLanguageChanged:))]
+        fn on_suite_language_changed(&self, note: Option<&NSNotification>) {
+            let mtm = MainThreadMarker::from(self);
+            let tag = note.and_then(|n| {
+                n.object().and_then(|obj| unsafe {
+                    let is_str: bool = msg_send![&*obj, isKindOfClass: NSString::class()];
+                    if is_str {
+                        let s: &NSString = &*(Retained::as_ptr(&obj) as *const NSString);
+                        Some(s.to_string())
+                    } else {
+                        None
+                    }
+                })
+            });
+
+            if let Some(tag) = tag {
+                let pref = LanguagePref::from_tag(&tag);
+                if current_pref() != pref {
+                    set_current_pref(pref);
+                }
+            } else {
+                init_from_disk();
+            }
+            self.refresh_localized_ui(mtm);
+        }
+
         #[unsafe(method(onMoreMenuClicked:))]
         fn on_more_menu_clicked(&self, _sender: Option<&NSObject>) {
             let mtm = MainThreadMarker::from(self);
@@ -694,46 +764,17 @@ define_class!(
     }
 );
 
-impl FeatherMixerController {
+impl TachyonMixerController {
     pub fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let engine = TapEngine::new_with_wakeup(Some(schedule_coreaudio_wakeup));
         let status_bar = NSStatusBar::systemStatusBar();
         let status_item = status_bar.statusItemWithLength(NSSquareStatusItemLength);
-        status_item.setAutosaveName(Some(&NSString::from_str("FeatherMixerStatus")));
+        status_item.setAutosaveName(Some(&NSString::from_str("TachyonMixerStatus")));
 
         let init_h = HEADER_HEIGHT + MASTER_SECTION_HEIGHT + EMPTY_BODY_HEIGHT + FOOTER_HEIGHT;
         let init_rect = CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(PANEL_WIDTH, init_h));
-        let mask = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
-        let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
-            mtm.alloc(),
-            init_rect,
-            mask,
-            NSBackingStoreType::Buffered,
-            false,
-        );
-        panel.setLevel(26);
-        panel.setOpaque(false);
-        panel.setBackgroundColor(Some(&NSColor::clearColor()));
-        panel.setHasShadow(true);
-        panel.setHidesOnDeactivate(false);
-        panel.setCollectionBehavior(
-            NSWindowCollectionBehavior::CanJoinAllSpaces
-                | NSWindowCollectionBehavior::FullScreenAuxiliary
-                | NSWindowCollectionBehavior::Transient,
-        );
-
-        let effect_view = NSVisualEffectView::initWithFrame(mtm.alloc(), init_rect);
-        effect_view.setMaterial(NSVisualEffectMaterial::HUDWindow);
-        effect_view.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-        effect_view.setState(NSVisualEffectState::Active);
-        effect_view.setWantsLayer(true);
-        if let Some(layer) = effect_view.layer() {
-            layer.setCornerRadius(18.0);
-            layer.setMasksToBounds(true);
-            layer.setBorderWidth(0.75);
-            let border = NSColor::colorWithCalibratedWhite_alpha(1.0, 0.18).CGColor();
-            layer.setBorderColor(Some(&border));
-        }
+        let panel = KeyablePanel::new_floating_hud(mtm, init_rect);
+        let effect_view = make_glass_backdrop(mtm, init_rect, tokens::RADIUS_WINDOW);
         panel.setContentView(Some(&effect_view));
 
         // === Header widgets ===
@@ -742,18 +783,18 @@ impl FeatherMixerController {
             CGRect::new(CGPoint::new(15.0, init_h - 30.0), CGSize::new(16.0, 16.0)),
         );
         device_icon.setImageScaling(NSImageScaling::ScaleProportionallyDown);
-        device_icon.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+        device_icon.setContentTintColor(Some(&tokens::text_secondary()));
         effect_view.addSubview(&device_icon);
 
         let device_label = make_label(
             mtm,
-            "Sound Output",
+            MixerMsg::SoundOutput.t(),
             CGRect::new(
                 CGPoint::new(37.0, init_h - 32.0),
                 CGSize::new(PANEL_WIDTH - 76.0, 19.0),
             ),
             NSFont::systemFontOfSize_weight(13.0, 0.25),
-            NSColor::labelColor(),
+            tokens::text_primary(),
         );
         device_label.setUsesSingleLineMode(true);
         device_label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
@@ -769,16 +810,22 @@ impl FeatherMixerController {
         );
         if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
             &NSString::from_str("ellipsis"),
-            Some(&NSString::from_str("Options")),
+            Some(&NSString::from_str(MixerMsg::OptionsTooltip.t())),
         ) {
             img.setTemplate(true);
             more_btn.setImage(Some(&img));
         }
-        more_btn.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-        more_btn.setToolTip(Some(&NSString::from_str("Options")));
+        more_btn.setContentTintColor(Some(&tokens::text_secondary()));
+        more_btn.setToolTip(Some(&NSString::from_str(MixerMsg::OptionsTooltip.t())));
         effect_view.addSubview(&more_btn);
 
-        let header_divider = make_hairline(mtm, init_h - HEADER_HEIGHT, 14.0);
+        let header_divider = make_divider(
+            mtm,
+            CGRect::new(
+                CGPoint::new(14.0, init_h - HEADER_HEIGHT),
+                CGSize::new(PANEL_WIDTH - 28.0, 0.75),
+            ),
+        );
         effect_view.addSubview(&header_divider);
 
         // === System Master Output Volume section (0–100%, direct CoreAudio device control) ===
@@ -792,27 +839,29 @@ impl FeatherMixerController {
         );
         let master_title = make_label(
             mtm,
-            "Master Volume",
+            MixerMsg::MasterVolume.t(),
             CGRect::new(
                 CGPoint::new(15.0, MASTER_SECTION_HEIGHT - 20.0),
-                CGSize::new(160.0, 15.0),
+                CGSize::new(PANEL_WIDTH - 91.0, 15.0),
             ),
-            NSFont::systemFontOfSize_weight(11.0, 0.2),
-            NSColor::secondaryLabelColor(),
+            NSFont::systemFontOfSize_weight(11.0, 0.22),
+            tokens::text_secondary(),
         );
+        master_title.setUsesSingleLineMode(true);
         master_section.addSubview(&master_title);
 
         let master_percent = make_label(
             mtm,
             "100%",
             CGRect::new(
-                CGPoint::new(PANEL_WIDTH - 64.0, MASTER_SECTION_HEIGHT - 20.0),
-                CGSize::new(49.0, 15.0),
+                CGPoint::new(PANEL_WIDTH - 71.0, MASTER_SECTION_HEIGHT - 20.0),
+                CGSize::new(56.0, 15.0),
             ),
             NSFont::monospacedDigitSystemFontOfSize_weight(11.5, 0.15),
-            NSColor::labelColor(),
+            tokens::text_primary(),
         );
         master_percent.setAlignment(NSTextAlignment::Right);
+        master_percent.setUsesSingleLineMode(true);
         master_section.addSubview(&master_percent);
 
         let master_mute_btn = IconHoverButton::new(
@@ -820,46 +869,49 @@ impl FeatherMixerController {
             CGRect::new(CGPoint::new(12.0, 7.0), CGSize::new(24.0, 22.0)),
             6.0,
         );
-        master_mute_btn.setToolTip(Some(&NSString::from_str("Mute / Unmute System Output")));
+        master_mute_btn.setToolTip(Some(&NSString::from_str(MixerMsg::MuteSystemTooltip.t())));
         master_section.addSubview(&master_mute_btn);
 
         let master_state = coreaudio::get_default_master_volume();
-        let master_slider = FeatherSlider::new_with_range(
+        let master_slider = TachyonVolumeSlider::new(
             mtm,
             CGRect::new(
                 CGPoint::new(40.0, 7.0),
                 CGSize::new(PANEL_WIDTH - 54.0, 22.0),
             ),
-            master_state.volume,
-            master_state.muted,
+            master_state.volume as f64,
             1.0,
-            false,
+            master_state.muted,
         );
-        master_slider.setToolTip(Some(&NSString::from_str(
-            "Adjust system Master Volume (0–100%). Drag or scroll.",
-        )));
+        master_slider.set_show_detent(false);
+        master_slider.setToolTip(Some(&NSString::from_str(MixerMsg::MasterSliderTooltip.t())));
         master_section.addSubview(&master_slider);
         effect_view.addSubview(&master_section);
 
-        let master_divider = make_hairline(mtm, master_y, 14.0);
+        let master_divider = make_divider(
+            mtm,
+            CGRect::new(
+                CGPoint::new(14.0, master_y),
+                CGSize::new(PANEL_WIDTH - 28.0, 0.75),
+            ),
+        );
         effect_view.addSubview(&master_divider);
 
         // Optional audio permission banner (hidden unless a tap looks silenced)
-        let perm_banner = IconHoverButton::new(
+        let perm_banner = TachyonPillButton::new_with_options(
             mtm,
             CGRect::new(
                 CGPoint::new(12.0, master_y - PERM_BANNER_HEIGHT),
                 CGSize::new(PANEL_WIDTH - 24.0, 26.0),
             ),
-            8.0,
+            MixerMsg::PermBanner.t(),
+            PillStyle::Danger,
+            tokens::RADIUS_CONTROL,
+            10.5,
+            0.22,
+            None,
+            None,
         );
-        perm_banner.setTitle(&NSString::from_str(
-            "⚠ System Audio Permission — Open Settings  →",
-        ));
-        perm_banner.setFont(Some(&NSFont::systemFontOfSize_weight(11.0, 0.15)));
-        perm_banner.setContentTintColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
-            1.0, 0.78, 0.36, 1.0,
-        )));
         perm_banner.setHidden(true);
         effect_view.addSubview(&perm_banner);
 
@@ -886,30 +938,40 @@ impl FeatherMixerController {
         effect_view.addSubview(&scroll_view);
 
         // Quiet micro-footer (generous margin inside bottom 18pt corners)
-        let footer_divider = make_hairline(mtm, FOOTER_HEIGHT, 14.0);
+        let footer_divider = make_divider(
+            mtm,
+            CGRect::new(
+                CGPoint::new(14.0, FOOTER_HEIGHT),
+                CGSize::new(PANEL_WIDTH - 28.0, 0.75),
+            ),
+        );
         effect_view.addSubview(&footer_divider);
 
         let footer_status = make_label(
             mtm,
-            "Idle · 0% overhead",
-            CGRect::new(CGPoint::new(15.0, 9.5), CGSize::new(190.0, 15.0)),
+            MixerMsg::FooterIdle.t(),
+            CGRect::new(CGPoint::new(15.0, 9.5), CGSize::new(PANEL_WIDTH - 102.0, 15.0)),
             NSFont::systemFontOfSize(10.5),
-            NSColor::tertiaryLabelColor(),
+            tokens::text_muted(),
         );
+        footer_status.setUsesSingleLineMode(true);
         effect_view.addSubview(&footer_status);
 
-        let reset_btn = IconHoverButton::new(
+        let reset_btn = TachyonPillButton::new_with_options(
             mtm,
             CGRect::new(
-                CGPoint::new(PANEL_WIDTH - 64.0, 6.0),
-                CGSize::new(52.0, 22.0),
+                CGPoint::new(PANEL_WIDTH - 80.0, 6.0),
+                CGSize::new(68.0, 22.0),
             ),
-            6.0,
+            MixerMsg::Reset.t(),
+            PillStyle::Subtle,
+            tokens::RADIUS_CONTROL,
+            11.0,
+            0.20,
+            None,
+            None,
         );
-        reset_btn.setTitle(&NSString::from_str("Reset"));
-        reset_btn.setFont(Some(&NSFont::systemFontOfSize_weight(11.0, 0.15)));
-        reset_btn.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-        reset_btn.setToolTip(Some(&NSString::from_str("Reset all apps to 100%")));
+        reset_btn.setToolTip(Some(&NSString::from_str(MixerMsg::ResetAllTooltip.t())));
         effect_view.addSubview(&reset_btn);
 
         let this = mtm.alloc::<Self>().set_ivars(MixerControllerIvars {
@@ -994,13 +1056,26 @@ impl FeatherMixerController {
         controller.update_status_icon(mtm);
         controller.update_header_and_footer();
 
-        // Listen for remote volume commands & zero-CPU media playback notifications
+        // Listen for canonical + legacy remote volume commands, suite language changes,
+        // and zero-CPU media playback notifications.
         let center = NSDistributedNotificationCenter::defaultCenter();
         unsafe {
             center.addObserver_selector_name_object(
                 &controller,
                 sel!(onRemoteSetVolume:),
-                Some(&NSString::from_str("com.takyone.feather-mixer.setVolume")),
+                Some(&NSString::from_str(MIXER_SET_VOLUME_NOTIF)),
+                None,
+            );
+            center.addObserver_selector_name_object(
+                &controller,
+                sel!(onRemoteSetVolume:),
+                Some(&NSString::from_str(LEGACY_MIXER_SET_VOLUME_NOTIF)),
+                None,
+            );
+            center.addObserver_selector_name_object(
+                &controller,
+                sel!(onSuiteLanguageChanged:),
+                Some(&NSString::from_str(SUITE_LANGUAGE_CHANGED_NOTIF)),
                 None,
             );
             center.addObserver_selector_name_object(
@@ -1021,6 +1096,62 @@ impl FeatherMixerController {
         controller
     }
 
+    fn apply_language_pref(&self, mtm: MainThreadMarker, pref: LanguagePref) {
+        if set_and_save_pref(pref).is_err() {
+            set_current_pref(pref);
+            broadcast_language_changed(pref);
+        }
+        self.refresh_localized_ui(mtm);
+    }
+
+    fn refresh_localized_ui(&self, mtm: MainThreadMarker) {
+        self.ivars()
+            .more_btn
+            .setToolTip(Some(&NSString::from_str(MixerMsg::OptionsTooltip.t())));
+        self.ivars()
+            .master_mute_btn
+            .setToolTip(Some(&NSString::from_str(MixerMsg::MuteSystemTooltip.t())));
+        self.ivars()
+            .master_slider
+            .setToolTip(Some(&NSString::from_str(MixerMsg::MasterSliderTooltip.t())));
+        self.ivars().perm_banner.set_label(MixerMsg::PermBanner.t());
+        self.ivars().reset_btn.set_label(MixerMsg::Reset.t());
+        self.ivars()
+            .reset_btn
+            .setToolTip(Some(&NSString::from_str(MixerMsg::ResetAllTooltip.t())));
+
+        self.update_status_icon(mtm);
+        if self.ivars().is_open.get() {
+            self.rebuild_rows_and_layout(mtm);
+        } else {
+            self.update_header_and_footer();
+        }
+    }
+
+    fn post_mixer_state_notification(&self, dict: &NSMutableDictionary<NSString, AnyObject>) {
+        let center = NSDistributedNotificationCenter::defaultCenter();
+        let canonical_name = NSString::from_str(MIXER_STATE_CHANGED_NOTIF);
+        let canonical_obj = NSString::from_str(TachyonApp::Mixer.bundle_id());
+        let legacy_name = NSString::from_str(LEGACY_MIXER_STATE_CHANGED_NOTIF);
+        let legacy_obj = NSString::from_str("feather-mixer");
+        unsafe {
+            let _: () = msg_send![
+                &center,
+                postNotificationName: &*canonical_name,
+                object: &*canonical_obj,
+                userInfo: dict,
+                deliverImmediately: objc2::runtime::Bool::YES
+            ];
+            let _: () = msg_send![
+                &center,
+                postNotificationName: &*legacy_name,
+                object: &*legacy_obj,
+                userInfo: dict,
+                deliverImmediately: objc2::runtime::Bool::YES
+            ];
+        }
+    }
+
     fn broadcast_volume_state(&self, app_key: &str, volume: f32, muted: bool) {
         let dict = NSMutableDictionary::<NSString, AnyObject>::new();
         unsafe {
@@ -1035,18 +1166,8 @@ impl FeatherMixerController {
             let k_mute = NSString::from_str("muted");
             let v_mute = NSNumber::new_bool(muted);
             let _: () = msg_send![&dict, setObject: &*v_mute, forKey: &*k_mute];
-
-            let center = NSDistributedNotificationCenter::defaultCenter();
-            let name = NSString::from_str("com.takyone.feather-mixer.stateChanged");
-            let obj = NSString::from_str("feather-mixer");
-            let _: () = msg_send![
-                &center,
-                postNotificationName: &*name,
-                object: &*obj,
-                userInfo: &*dict,
-                deliverImmediately: objc2::runtime::Bool::YES
-            ];
         }
+        self.post_mixer_state_notification(&dict);
     }
 
     fn broadcast_reset_all(&self) {
@@ -1055,18 +1176,8 @@ impl FeatherMixerController {
             let k_reset = NSString::from_str("resetAll");
             let v_reset = NSNumber::new_bool(true);
             let _: () = msg_send![&dict, setObject: &*v_reset, forKey: &*k_reset];
-
-            let center = NSDistributedNotificationCenter::defaultCenter();
-            let name = NSString::from_str("com.takyone.feather-mixer.stateChanged");
-            let obj = NSString::from_str("feather-mixer");
-            let _: () = msg_send![
-                &center,
-                postNotificationName: &*name,
-                object: &*obj,
-                userInfo: &*dict,
-                deliverImmediately: objc2::runtime::Bool::YES
-            ];
         }
+        self.post_mixer_state_notification(&dict);
     }
 
     fn handle_coreaudio_wakeup(&self) {
@@ -1148,13 +1259,13 @@ impl FeatherMixerController {
         let weak_l = Weak::new(self);
         let local_block = RcBlock::new(move |ev_ptr: NonNull<NSEvent>| -> *mut NSEvent {
             let ev = unsafe { ev_ptr.as_ref() };
-            if ev.r#type() == NSEventType::KeyDown && ev.keyCode() == 53 {
-                if let Some(ctrl) = weak_l.load() {
-                    if ctrl.ivars().is_open.get() {
-                        ctrl.close_panel();
-                        return std::ptr::null_mut();
-                    }
-                }
+            if ev.r#type() == NSEventType::KeyDown
+                && ev.keyCode() == 53
+                && let Some(ctrl) = weak_l.load()
+                && ctrl.ivars().is_open.get()
+            {
+                ctrl.close_panel();
+                return std::ptr::null_mut();
             }
             ev_ptr.as_ptr()
         });
@@ -1177,11 +1288,11 @@ impl FeatherMixerController {
     }
 
     fn status_button_screen_rect(&self, mtm: MainThreadMarker) -> CGRect {
-        if let Some(btn) = self.ivars().status_item.button(mtm) {
-            if let Some(win) = btn.window() {
-                let in_win = btn.convertRect_toView(btn.bounds(), None);
-                return win.convertRectToScreen(in_win);
-            }
+        if let Some(btn) = self.ivars().status_item.button(mtm)
+            && let Some(win) = btn.window()
+        {
+            let in_win = btn.convertRect_toView(btn.bounds(), None);
+            return win.convertRectToScreen(in_win);
         }
         CGRect::new(CGPoint::new(1120.0, 860.0), CGSize::new(24.0, 24.0))
     }
@@ -1218,7 +1329,7 @@ impl FeatherMixerController {
         let reset_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Reset All Apps to 100%"),
+                &NSString::from_str(MixerMsg::ResetAllMenu.t()),
                 Some(sel!(onResetAllClicked:)),
                 &NSString::from_str(""),
             )
@@ -1228,10 +1339,60 @@ impl FeatherMixerController {
 
         menu.addItem(&NSMenuItem::separatorItem(mtm));
 
+        // Bilingual Language (言語) submenu
+        let lang_mi = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc(),
+                &NSString::from_str(MixerMsg::Language.t()),
+                None,
+                &NSString::from_str(""),
+            )
+        };
+        let lang_submenu = NSMenu::new(mtm);
+        let active_pref = current_pref();
+        let lang_options = [
+            (
+                LanguagePref::System,
+                MixerMsg::LanguageSystem.t(),
+                sel!(onLanguageSystemClicked:),
+            ),
+            (
+                LanguagePref::En,
+                MixerMsg::LanguageEn.t(),
+                sel!(onLanguageEnClicked:),
+            ),
+            (
+                LanguagePref::Ja,
+                MixerMsg::LanguageJa.t(),
+                sel!(onLanguageJaClicked:),
+            ),
+        ];
+        for (pref, title, action) in lang_options {
+            let mi = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    mtm.alloc(),
+                    &NSString::from_str(title),
+                    Some(action),
+                    &NSString::from_str(""),
+                )
+            };
+            unsafe { mi.setTarget(Some(self)) };
+            mi.setState(if active_pref == pref {
+                NSControlStateValueOn
+            } else {
+                NSControlStateValueOff
+            });
+            lang_submenu.addItem(&mi);
+        }
+        lang_mi.setSubmenu(Some(&lang_submenu));
+        menu.addItem(&lang_mi);
+
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+
         let perm_hdr = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Permissions"),
+                &NSString::from_str(MixerMsg::Permissions.t()),
                 None,
                 &NSString::from_str(""),
             )
@@ -1242,11 +1403,11 @@ impl FeatherMixerController {
         let silenced = self.ivars().engine.borrow().any_tap_looks_silenced();
         let active = self.ivars().engine.borrow().active_tap_count();
         let perm_title = if silenced {
-            "⚠ System Audio Recording — Open Settings…"
+            MixerMsg::PermMenuSilenced.t()
         } else if active > 0 {
-            "✓ System Audio Recording — Active (Open Settings…)"
+            MixerMsg::PermMenuActive.t()
         } else {
-            "→ System Audio Recording (for Per-App Tap) — Open Settings…"
+            MixerMsg::PermMenuIdle.t()
         };
         let perm_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
@@ -1264,7 +1425,7 @@ impl FeatherMixerController {
         let quit_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Quit FeatherMixer"),
+                &NSString::from_str(MixerMsg::Quit.t()),
                 Some(sel!(onQuitClicked:)),
                 &NSString::from_str("q"),
             )
@@ -1317,9 +1478,9 @@ impl FeatherMixerController {
             btn.setImage(Some(&img));
             btn.setTitle(&NSString::from_str(""));
             let tip = if active > 0 {
-                format!("FeatherMixer · {active} app(s) adjusted")
+                status_tooltip_active(active)
             } else {
-                "FeatherMixer · Idle (0% overhead)".to_string()
+                MixerMsg::StatusTooltipIdle.t().to_string()
             };
             btn.setToolTip(Some(&NSString::from_str(&tip)));
         }
@@ -1369,24 +1530,23 @@ impl FeatherMixerController {
         self.ivars().perm_banner.setHidden(!silenced);
 
         let footer_text = if silenced {
-            "Audio permission required".to_string()
+            MixerMsg::FooterPermRequired.t().to_string()
         } else if active == 0 {
-            "Idle · 0% overhead".to_string()
-        } else if active == 1 {
-            "1 app adjusted".to_string()
+            MixerMsg::FooterIdle.t().to_string()
         } else {
-            format!("{active} apps adjusted")
+            footer_apps_adjusted(active)
         };
         self.ivars()
             .footer_status
             .setStringValue(&NSString::from_str(&footer_text));
 
-        let reset_tint = if active > 0 {
-            NSColor::labelColor()
+        let reset_btn = &self.ivars().reset_btn;
+        reset_btn.setEnabled(active > 0);
+        reset_btn.set_style(if active > 0 {
+            PillStyle::Neutral
         } else {
-            NSColor::tertiaryLabelColor()
-        };
-        self.ivars().reset_btn.setContentTintColor(Some(&reset_tint));
+            PillStyle::Subtle
+        });
 
         // Sync system Master Output Volume (direct hardware/CoreAudio query, zero overhead)
         if !self.ivars().master_slider.is_dragging() {
@@ -1401,9 +1561,9 @@ impl FeatherMixerController {
                 true,
             );
             let title = if m.controllable {
-                "Master Volume"
+                MixerMsg::MasterVolume.t()
             } else {
-                "Master Volume (Fixed Output)"
+                MixerMsg::MasterVolumeFixed.t()
             };
             self.ivars()
                 .master_title
@@ -1414,34 +1574,35 @@ impl FeatherMixerController {
     fn style_master_controls(
         lbl: &NSTextField,
         mute_btn: &IconHoverButton,
-        slider: &FeatherSlider,
+        slider: &TachyonVolumeSlider,
         volume: f32,
         muted: bool,
         controllable: bool,
         sync_slider_value: bool,
     ) {
+        let clamped = clamp_volume_scalar(volume as f64, 1.0);
         if sync_slider_value {
-            slider.set_value(volume);
+            slider.set_value(clamped);
         }
         slider.set_muted(muted);
-        let pct = (volume.clamp(0.0, 1.0) * 100.0).round() as i32;
+        let pct = (clamped * 100.0).round() as i32;
         let text = if !controllable {
-            "Fixed".to_string()
+            MixerMsg::Fixed.t().to_string()
         } else if muted {
-            "Muted".to_string()
+            MixerMsg::Muted.t().to_string()
         } else {
             format!("{pct}%")
         };
         lbl.setStringValue(&NSString::from_str(&text));
         let color = if muted {
-            NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.48, 0.48, 0.90)
+            tokens::accent_coral()
         } else if !controllable {
-            NSColor::tertiaryLabelColor()
+            tokens::text_muted()
         } else {
-            NSColor::labelColor()
+            tokens::text_primary()
         };
         lbl.setTextColor(Some(&color));
-        Self::style_mute_button(mute_btn, volume, muted);
+        Self::style_mute_button(mute_btn, clamped as f32, muted);
     }
 
     fn style_mute_button(btn: &IconHoverButton, volume: f32, muted: bool) {
@@ -1456,43 +1617,45 @@ impl FeatherMixerController {
         };
         if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
             &NSString::from_str(sym),
-            Some(&NSString::from_str("Toggle Mute")),
+            Some(&NSString::from_str(MixerMsg::ToggleMuteAccessibility.t())),
         ) {
             img.setTemplate(true);
             btn.setImage(Some(&img));
             btn.setTitle(&NSString::from_str(""));
         }
         let tint = if muted {
-            NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.42, 0.42, 0.95)
+            tokens::accent_coral()
         } else if volume > 1.01 {
-            NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.78, 0.36, 0.95)
+            tokens::accent_amber()
         } else {
-            NSColor::secondaryLabelColor()
+            tokens::text_secondary()
         };
         btn.setContentTintColor(Some(&tint));
     }
 
     fn style_percent_label(lbl: &NSTextField, volume: f32, muted: bool) {
-        let pct = (volume * 100.0).round() as i32;
+        let clamped = clamp_volume_scalar(volume as f64, MAX_VOLUME as f64);
+        let pct = (clamped * 100.0).round() as i32;
         let text = if muted {
-            "Muted".to_string()
+            MixerMsg::Muted.t().to_string()
         } else {
             format!("{pct}%")
         };
         lbl.setStringValue(&NSString::from_str(&text));
 
         let color = if muted {
-            NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.48, 0.48, 0.90)
+            tokens::accent_coral()
         } else if pct > 100 {
-            NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.78, 0.36, 0.95)
+            tokens::accent_amber()
         } else if pct < 100 {
-            NSColor::labelColor()
+            tokens::text_primary()
         } else {
-            NSColor::secondaryLabelColor()
+            tokens::text_secondary()
         };
         lbl.setTextColor(Some(&color));
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn append_app_row(
         &self,
         mtm: MainThreadMarker,
@@ -1519,10 +1682,9 @@ impl FeatherMixerController {
         icon_view.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
         if let Some(running) =
             NSRunningApplication::runningApplicationWithProcessIdentifier(app.pid)
+            && let Some(icon) = running.icon()
         {
-            if let Some(icon) = running.icon() {
-                icon_view.setImage(Some(&icon));
-            }
+            icon_view.setImage(Some(&icon));
         }
         row.addSubview(&icon_view);
 
@@ -1536,14 +1698,16 @@ impl FeatherMixerController {
             if let Some(l) = dot.layer() {
                 l.setCornerRadius(2.5);
                 let color = if app.is_playing {
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.24, 0.86, 0.56, 0.95).CGColor()
+                    tokens::accent_green().CGColor()
                 } else {
-                    NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 0.72, 0.30, 0.88).CGColor()
+                    tokens::accent_amber().CGColor()
                 };
                 l.setBackgroundColor(Some(&color));
             }
             if is_recent && !app.is_playing {
-                dot.setToolTip(Some(&NSString::from_str("Played audio recently")));
+                dot.setToolTip(Some(&NSString::from_str(
+                    MixerMsg::PlayedRecentlyTooltip.t(),
+                )));
             }
             row.addSubview(&dot);
             43.0
@@ -1551,15 +1715,15 @@ impl FeatherMixerController {
             34.0
         };
 
-        // Right-side reservation (extra room for quiet "Recent" tag when recently played & silent)
+        // Right-side reservation (generous room for EN/JA "Muted" / "ミュート" & "Recent" / "最近")
         let show_recent_tag = is_recent && !app.is_playing;
-        let right_reserve = if show_recent_tag { 96.0 } else { 54.0 };
+        let right_reserve = if show_recent_tag { 112.0 } else { 66.0 };
 
         // App name
         let name_color = if dimmed_name {
-            NSColor::labelColor().colorWithAlphaComponent(0.82)
+            tokens::text_secondary()
         } else {
-            NSColor::labelColor()
+            tokens::text_primary()
         };
         let name_lbl = make_label(
             mtm,
@@ -1578,34 +1742,36 @@ impl FeatherMixerController {
         if show_recent_tag {
             let recent_lbl = make_label(
                 mtm,
-                "Recent",
+                MixerMsg::Recent.t(),
                 CGRect::new(
-                    CGPoint::new(row_w - 94.0, ROW_HEIGHT - 22.5),
-                    CGSize::new(40.0, 14.0),
+                    CGPoint::new(row_w - 110.0, ROW_HEIGHT - 22.5),
+                    CGSize::new(46.0, 14.0),
                 ),
                 NSFont::systemFontOfSize(10.0),
-                NSColor::tertiaryLabelColor(),
+                tokens::text_muted(),
             );
             recent_lbl.setAlignment(NSTextAlignment::Right);
+            recent_lbl.setUsesSingleLineMode(true);
             row.addSubview(&recent_lbl);
         }
 
-        // Clean tabular right-aligned percentage
+        // Clean tabular right-aligned percentage / muted label
         let pct_lbl = make_label(
             mtm,
             "100%",
             CGRect::new(
-                CGPoint::new(row_w - 50.0, ROW_HEIGHT - 23.0),
-                CGSize::new(42.0, 16.0),
+                CGPoint::new(row_w - 62.0, ROW_HEIGHT - 23.0),
+                CGSize::new(56.0, 16.0),
             ),
             NSFont::monospacedDigitSystemFontOfSize_weight(11.5, 0.1),
-            NSColor::secondaryLabelColor(),
+            tokens::text_secondary(),
         );
         pct_lbl.setAlignment(NSTextAlignment::Right);
+        pct_lbl.setUsesSingleLineMode(true);
         Self::style_percent_label(&pct_lbl, pref.volume, pref.muted);
         row.addSubview(&pct_lbl);
 
-        // Dynamic mute button beside the Control Center slider
+        // Dynamic mute button beside the capsule volume slider
         let mute_btn = IconHoverButton::new(
             mtm,
             CGRect::new(CGPoint::new(6.0, 7.0), CGSize::new(24.0, 22.0)),
@@ -1613,42 +1779,36 @@ impl FeatherMixerController {
         );
         mute_btn.setTag(idx as isize);
         Self::style_mute_button(&mute_btn, pref.volume, pref.muted);
-        mute_btn.setToolTip(Some(&NSString::from_str("Mute / Unmute")));
+        mute_btn.setToolTip(Some(&NSString::from_str(MixerMsg::MuteToggleTooltip.t())));
         unsafe {
             mute_btn.setTarget(Some(self));
             mute_btn.setAction(Some(sel!(onMuteClicked:)));
         }
         row.addSubview(&mute_btn);
 
-        // Tactile macOS Control Center capsule slider
-        let slider = FeatherSlider::new(
+        // Shared obsidian capsule volume slider (0–150% with 100% unity detent)
+        let slider = TachyonVolumeSlider::new(
             mtm,
             CGRect::new(CGPoint::new(34.0, 7.0), CGSize::new(row_w - 42.0, 22.0)),
-            pref.volume,
+            pref.volume as f64,
+            MAX_VOLUME as f64,
             pref.muted,
         );
-        slider.set_tag(idx as isize);
+        slider.set_slider_tag(idx as isize);
         slider.set_target_action(self, sel!(onSliderChanged:));
-        slider.setToolTip(Some(&NSString::from_str(
-            "Drag or scroll to adjust (0–150%). Double-click for 100%.",
-        )));
+        slider.setToolTip(Some(&NSString::from_str(MixerMsg::AppSliderTooltip.t())));
         row.addSubview(&slider);
 
         container.addSubview(&row);
 
         if draw_separator {
-            let sep = NSView::initWithFrame(
-                mtm.alloc(),
+            let sep = make_divider(
+                mtm,
                 CGRect::new(
                     CGPoint::new(20.0, y_row),
                     CGSize::new(PANEL_WIDTH - 40.0, 0.5),
                 ),
             );
-            sep.setWantsLayer(true);
-            if let Some(l) = sep.layer() {
-                let c = NSColor::labelColor().colorWithAlphaComponent(0.06).CGColor();
-                l.setBackgroundColor(Some(&c));
-            }
             container.addSubview(&sep);
         }
 
@@ -1714,12 +1874,12 @@ impl FeatherMixerController {
                         .cmp(&b.app.name.to_lowercase())
                 })
         });
-        other_entries.sort_by(|a, b| a.0.name.to_lowercase().cmp(&b.0.name.to_lowercase()));
+        other_entries.sort_by_key(|a| a.0.name.to_lowercase());
 
         let all_empty = primary_entries.is_empty() && other_entries.is_empty();
         let has_other = !other_entries.is_empty();
         let top_h = if all_empty {
-            EMPTY_BODY_HEIGHT - ROW_PAD_Y * 2.0
+            EMPTY_BODY_HEIGHT - APPS_HEADER_HEIGHT - ROW_PAD_Y * 2.0
         } else if primary_entries.is_empty() {
             NO_ACTIVE_HEIGHT
         } else {
@@ -1738,7 +1898,7 @@ impl FeatherMixerController {
         let content_h = if all_empty {
             EMPTY_BODY_HEIGHT
         } else {
-            ROW_PAD_Y * 2.0 + top_h + toggle_block_h + other_rows_h
+            ROW_PAD_Y * 2.0 + APPS_HEADER_HEIGHT + top_h + toggle_block_h + other_rows_h
         };
         let body_h = content_h.min(MAX_BODY_HEIGHT);
 
@@ -1791,26 +1951,6 @@ impl FeatherMixerController {
         }
         self.ivars().row_widgets.borrow_mut().clear();
 
-        if all_empty {
-            container.setFrame(CGRect::new(
-                CGPoint::new(0.0, 0.0),
-                CGSize::new(PANEL_WIDTH, body_h),
-            ));
-            let empty_lbl = make_label(
-                mtm,
-                "No audio apps detected\nPlay audio in any app to control its volume",
-                CGRect::new(
-                    CGPoint::new(20.0, (body_h - 34.0) / 2.0),
-                    CGSize::new(PANEL_WIDTH - 40.0, 34.0),
-                ),
-                NSFont::systemFontOfSize(11.5),
-                NSColor::secondaryLabelColor(),
-            );
-            empty_lbl.setAlignment(NSTextAlignment::Center);
-            container.addSubview(&empty_lbl);
-            return;
-        }
-
         let doc_h = content_h.max(body_h);
         container.setFrame(CGRect::new(
             CGPoint::new(0.0, 0.0),
@@ -1818,6 +1958,39 @@ impl FeatherMixerController {
         ));
 
         let mut cursor_y = doc_h - ROW_PAD_Y;
+
+        // Section header: Apps / アプリ
+        cursor_y -= APPS_HEADER_HEIGHT;
+        let apps_hdr = make_label(
+            mtm,
+            MixerMsg::Apps.t(),
+            CGRect::new(
+                CGPoint::new(15.0, cursor_y + 4.0),
+                CGSize::new(PANEL_WIDTH - 30.0, 15.0),
+            ),
+            NSFont::systemFontOfSize_weight(11.0, 0.22),
+            tokens::text_secondary(),
+        );
+        apps_hdr.setUsesSingleLineMode(true);
+        container.addSubview(&apps_hdr);
+
+        if all_empty {
+            let empty_lbl = make_label(
+                mtm,
+                MixerMsg::NoAudioAppsDetected.t(),
+                CGRect::new(
+                    CGPoint::new(20.0, ((cursor_y - 36.0) / 2.0).max(8.0)),
+                    CGSize::new(PANEL_WIDTH - 40.0, 36.0),
+                ),
+                NSFont::systemFontOfSize(11.5),
+                tokens::text_secondary(),
+            );
+            empty_lbl.setAlignment(NSTextAlignment::Center);
+            empty_lbl.setLineBreakMode(NSLineBreakMode::ByWordWrapping);
+            container.addSubview(&empty_lbl);
+            return;
+        }
+
         let mut new_widgets = Vec::with_capacity(primary_entries.len() + other_entries.len());
 
         // 1. Primary section: currently playing, recently played (60s), or customized (!= 100% / muted)
@@ -1825,13 +1998,13 @@ impl FeatherMixerController {
             cursor_y -= NO_ACTIVE_HEIGHT;
             let quiet_lbl = make_label(
                 mtm,
-                "No active audio",
+                MixerMsg::NoActiveAudio.t(),
                 CGRect::new(
                     CGPoint::new(20.0, cursor_y + (NO_ACTIVE_HEIGHT - 16.0) / 2.0),
                     CGSize::new(PANEL_WIDTH - 40.0, 16.0),
                 ),
                 NSFont::systemFontOfSize(12.0),
-                NSColor::secondaryLabelColor(),
+                tokens::text_secondary(),
             );
             quiet_lbl.setAlignment(NSTextAlignment::Center);
             container.addSubview(&quiet_lbl);
@@ -1858,19 +2031,13 @@ impl FeatherMixerController {
 
         // 2. Collapsible "Other Apps" drawer (for proactively controlling silent 100% apps anytime)
         if has_other {
-            // Subtle divider above disclosure row
-            let sep = NSView::initWithFrame(
-                mtm.alloc(),
+            let sep = make_divider(
+                mtm,
                 CGRect::new(
                     CGPoint::new(14.0, cursor_y - 2.0),
                     CGSize::new(PANEL_WIDTH - 28.0, 0.5),
                 ),
             );
-            sep.setWantsLayer(true);
-            if let Some(l) = sep.layer() {
-                let c = NSColor::labelColor().colorWithAlphaComponent(0.08).CGColor();
-                l.setBackgroundColor(Some(&c));
-            }
             container.addSubview(&sep);
 
             cursor_y -= TOGGLE_ROW_HEIGHT + 6.0;
@@ -1880,6 +2047,7 @@ impl FeatherMixerController {
                     CGPoint::new(8.0, cursor_y + 1.0),
                     CGSize::new(PANEL_WIDTH - 16.0, TOGGLE_ROW_HEIGHT),
                 ),
+                MixerMsg::OtherApps.t(),
                 other_entries.len(),
                 show_other,
                 self,
@@ -1919,7 +2087,7 @@ impl FeatherMixerController {
     }
 }
 
-/// Custom Retina-crisp macOS template vector icon for FeatherMixer:
+/// Custom Retina-crisp macOS template vector icon for TachyonMixer:
 /// 3 minimalist studio faders — hollow knobs when idle (0% overhead), solid knobs when shaping audio.
 fn make_mixer_menubar_icon(active: bool) -> Retained<NSImage> {
     let size = CGSize::new(18.0, 18.0);
@@ -1983,38 +2151,4 @@ fn point_in_rect(pt: CGPoint, rect: CGRect) -> bool {
         && pt.x <= rect.origin.x + rect.size.width
         && pt.y >= rect.origin.y
         && pt.y <= rect.origin.y + rect.size.height
-}
-
-fn make_label(
-    mtm: MainThreadMarker,
-    text: &str,
-    frame: CGRect,
-    font: Retained<NSFont>,
-    color: Retained<NSColor>,
-) -> Retained<NSTextField> {
-    let lbl = NSTextField::initWithFrame(mtm.alloc(), frame);
-    lbl.setStringValue(&NSString::from_str(text));
-    lbl.setBezeled(false);
-    lbl.setDrawsBackground(false);
-    lbl.setEditable(false);
-    lbl.setSelectable(false);
-    lbl.setFont(Some(&font));
-    lbl.setTextColor(Some(&color));
-    lbl
-}
-
-fn make_hairline(mtm: MainThreadMarker, y: f64, inset_x: f64) -> Retained<NSView> {
-    let line = NSView::initWithFrame(
-        mtm.alloc(),
-        CGRect::new(
-            CGPoint::new(inset_x, y),
-            CGSize::new(PANEL_WIDTH - inset_x * 2.0, 0.75),
-        ),
-    );
-    line.setWantsLayer(true);
-    if let Some(layer) = line.layer() {
-        let c = NSColor::labelColor().colorWithAlphaComponent(0.10).CGColor();
-        layer.setBackgroundColor(Some(&c));
-    }
-    line
 }

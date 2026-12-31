@@ -1,6 +1,6 @@
 //! Declarative MCP Gateway ACL Policy Protocol, JSON Schema Draft 2020-12 Generator,
 //! Real-Time Line/Column Parser & Semantic Validator, IAM/Cedar-style Deny-Overrides-Allow
-//! Evaluator, and Atomic `0600` Persistence for FeatherHub.
+//! Evaluator, and Atomic `0600` Persistence for TachyonHub.
 //!
 //! Pure-Rust, zero-FFI, `#[forbid(unsafe_code)]`, zero external crates beyond `std`, `serde`,
 //! and `serde_json`.
@@ -29,7 +29,9 @@ use crate::mcp_polyfill::{
 // ============================================================================
 
 #[allow(dead_code)]
-pub const GATEWAY_POLICY_SCHEMA_VERSION: &str = "featherhub.gateway.policy/v1";
+pub const GATEWAY_POLICY_SCHEMA_VERSION: &str = "tachyonhub.gateway.policy/v1";
+#[allow(dead_code)]
+pub const LEGACY_GATEWAY_POLICY_SCHEMA_VERSION: &str = "featherhub.gateway.policy/v1";
 #[allow(dead_code)]
 pub const GATEWAY_POLICY_FILENAME: &str = "gateway-policy.json";
 #[allow(dead_code)]
@@ -37,7 +39,7 @@ pub const GATEWAY_POLICY_SCHEMA_FILENAME: &str = "gateway-policy.schema.json";
 
 const GATEWAY_POLICY_SCHEMA_REF: &str = "./gateway-policy.schema.json";
 const GATEWAY_POLICY_SCHEMA_URI: &str = "https://json-schema.org/draft/2020-12/schema";
-const GATEWAY_POLICY_SCHEMA_ID: &str = "https://featherhub.local/schemas/gateway-policy-v1.json";
+const GATEWAY_POLICY_SCHEMA_ID: &str = "https://tachyonhub.local/schemas/gateway-policy-v1.json";
 const CLIENT_SLUG_PATTERN: &str = "^[a-z0-9][a-z0-9_-]{0,63}$";
 const NONE_ALLOWED_SENTINEL: &str = "__none__";
 const MAX_POLICY_FILE_BYTES: u64 = 4 * 1024 * 1024;
@@ -67,15 +69,15 @@ pub fn gateway_policy_schema_path() -> PathBuf {
     config_dir().join(GATEWAY_POLICY_SCHEMA_FILENAME)
 }
 
-/// Generate the complete JSON Schema Draft 2020-12 document describing FeatherHub's
+/// Generate the complete JSON Schema Draft 2020-12 document describing TachyonHub's
 /// declarative MCP Gateway ACL policy (`gateway-policy.json`).
 #[allow(dead_code)]
 pub fn gateway_policy_json_schema() -> Value {
     json!({
         "$schema": GATEWAY_POLICY_SCHEMA_URI,
         "$id": GATEWAY_POLICY_SCHEMA_ID,
-        "title": "FeatherHub MCP Gateway ACL Policy (v1)",
-        "description": "Declarative, fail-closed IAM/Cedar-style access control policy governing FeatherHub's local MCP Gateway.",
+        "title": "TachyonHub MCP Gateway ACL Policy (v1)",
+        "description": "Declarative, fail-closed IAM/Cedar-style access control policy governing TachyonHub's local MCP Gateway.",
         "type": "object",
         "additionalProperties": false,
         "required": ["schemaVersion", "clients"],
@@ -83,13 +85,13 @@ pub fn gateway_policy_json_schema() -> Value {
             "$schema": {
                 "type": "string",
                 "default": GATEWAY_POLICY_SCHEMA_REF,
-                "description": "Relative or canonical reference to the FeatherHub gateway policy JSON Schema."
+                "description": "Relative or canonical reference to the TachyonHub gateway policy JSON Schema."
             },
             "schemaVersion": {
                 "type": "string",
-                "const": GATEWAY_POLICY_SCHEMA_VERSION,
+                "enum": [GATEWAY_POLICY_SCHEMA_VERSION, LEGACY_GATEWAY_POLICY_SCHEMA_VERSION],
                 "default": GATEWAY_POLICY_SCHEMA_VERSION,
-                "description": "Policy protocol version identifier. Must equal 'featherhub.gateway.policy/v1'."
+                "description": "Policy protocol version identifier ('tachyonhub.gateway.policy/v1', or legacy alias 'featherhub.gateway.policy/v1')."
             },
             "gatewayEnabled": {
                 "type": "boolean",
@@ -274,12 +276,12 @@ pub fn gateway_policy_json_schema() -> Value {
                     "enabled": {
                         "type": "boolean",
                         "default": true,
-                        "description": "Whether this paired client is allowed to connect to FeatherHub."
+                        "description": "Whether this paired client is allowed to connect to TachyonHub."
                     },
                     "icon": {
                         "type": "string",
                         "default": "",
-                        "description": "Emoji or short glyph displayed next to this client in FeatherHub Settings."
+                        "description": "Emoji or short glyph displayed next to this client in TachyonHub Settings."
                     },
                     "iconPath": {
                         "type": ["string", "null"],
@@ -288,7 +290,7 @@ pub fn gateway_policy_json_schema() -> Value {
                     "allowNativeTools": {
                         "type": "boolean",
                         "default": true,
-                        "description": "Permit this client to call FeatherHub's built-in macOS Activity, Tasks, Disk, Clipboard, Shots, and Jobs tools."
+                        "description": "Permit this client to call TachyonHub's built-in macOS Activity, Tasks, Disk, Clipboard, Shots, and Jobs tools."
                     },
                     "allowGatewayTools": {
                         "type": "boolean",
@@ -437,7 +439,7 @@ pub fn ensure_schema_file_written_in(dir: &Path) -> Result<PathBuf, String> {
     Ok(schema_path)
 }
 
-/// Write `gateway-policy.schema.json` into `~/.config/feather-hub/`.
+/// Write `gateway-policy.schema.json` into `~/.config/tachyon-hub/`.
 #[allow(dead_code)]
 pub fn ensure_schema_file_written() -> Result<PathBuf, String> {
     ensure_schema_file_written_in(&config_dir())
@@ -615,37 +617,10 @@ impl Default for GatewayPolicyDocument {
 
 /// Bounded iterative O(N*M) glob matcher supporting `*` (0+ chars) and `?` (1 char).
 ///
-/// Zero regex dependencies and strictly immune to exponential backtracking on pathological inputs.
+/// Delegates directly to `tachyon_policy::glob_match`.
 #[allow(dead_code)]
 pub fn glob_match(pattern: &str, text: &str) -> bool {
-    let pat: Vec<char> = pattern.chars().collect();
-    let txt: Vec<char> = text.chars().collect();
-    let (mut p, mut t) = (0usize, 0usize);
-    let mut star_idx: Option<usize> = None;
-    let mut match_idx: usize = 0;
-
-    while t < txt.len() {
-        if p < pat.len() && (pat[p] == '?' || pat[p] == txt[t]) {
-            p += 1;
-            t += 1;
-        } else if p < pat.len() && pat[p] == '*' {
-            star_idx = Some(p);
-            match_idx = t;
-            p += 1;
-        } else if let Some(star) = star_idx {
-            p = star + 1;
-            match_idx += 1;
-            t = match_idx;
-        } else {
-            return false;
-        }
-    }
-
-    while p < pat.len() && pat[p] == '*' {
-        p += 1;
-    }
-
-    p == pat.len()
+    tachyon_policy::glob_match(pattern, text)
 }
 
 fn is_universal_glob(pattern: &str) -> bool {
@@ -1129,7 +1104,9 @@ pub fn parse_and_validate_policy_text(
     let mut diagnostics = Vec::new();
 
     // --- Top-level semantic checks ---
-    if doc.schema_version != GATEWAY_POLICY_SCHEMA_VERSION {
+    if doc.schema_version != GATEWAY_POLICY_SCHEMA_VERSION
+        && doc.schema_version != LEGACY_GATEWAY_POLICY_SCHEMA_VERSION
+    {
         push_diagnostic(
             &mut diagnostics,
             &locations,
@@ -1137,8 +1114,10 @@ pub fn parse_and_validate_policy_text(
             "$.schemaVersion".to_string(),
             Some("$"),
             format!(
-                "Unsupported schemaVersion '{}'; expected '{}'",
-                doc.schema_version, GATEWAY_POLICY_SCHEMA_VERSION
+                "Unsupported schemaVersion '{}'; expected '{}' (or legacy '{}')",
+                doc.schema_version,
+                GATEWAY_POLICY_SCHEMA_VERSION,
+                LEGACY_GATEWAY_POLICY_SCHEMA_VERSION
             ),
         );
     }
@@ -1748,7 +1727,7 @@ pub fn load_effective_policy_from(
     GatewayPolicyDocument::from_agent_api_config(cfg)
 }
 
-/// Load the effective `GatewayPolicyDocument` from `~/.config/feather-hub/gateway-policy.json`
+/// Load the effective `GatewayPolicyDocument` from `~/.config/tachyon-hub/gateway-policy.json`
 /// (falling back to `cfg` when missing or invalid).
 #[allow(dead_code)]
 pub fn load_effective_policy(cfg: &AgentApiConfig) -> GatewayPolicyDocument {
@@ -1795,8 +1774,8 @@ pub fn save_gateway_policy_to(
     Ok(policy_path.to_path_buf())
 }
 
-/// Validate and atomically persist `doc` to `~/.config/feather-hub/gateway-policy.json` (`0600`)
-/// along with `~/.config/feather-hub/gateway-policy.schema.json`.
+/// Validate and atomically persist `doc` to `~/.config/tachyon-hub/gateway-policy.json` (`0600`)
+/// along with `~/.config/tachyon-hub/gateway-policy.schema.json`.
 #[allow(dead_code)]
 pub fn save_gateway_policy(doc: &GatewayPolicyDocument) -> Result<PathBuf, String> {
     save_gateway_policy_to(&gateway_policy_path(), doc)
@@ -1921,7 +1900,7 @@ fn create_unique_sibling_temp(
 ) -> Result<(PathBuf, File), String> {
     for _ in 0..32 {
         let seq = TMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let tmp_name = format!(".{file_name}.featherhub.tmp.{pid}.{seq}");
+        let tmp_name = format!(".{file_name}.tachyonhub.tmp.{pid}.{seq}");
         let tmp_path = parent.join(tmp_name);
 
         let mut opts = OpenOptions::new();
@@ -2067,7 +2046,7 @@ mod tests {
         );
         assert_eq!(
             schema["$id"],
-            json!("https://featherhub.local/schemas/gateway-policy-v1.json")
+            json!("https://tachyonhub.local/schemas/gateway-policy-v1.json")
         );
         assert_eq!(schema["type"], json!("object"));
         assert_eq!(schema["additionalProperties"], json!(false));
@@ -2108,15 +2087,22 @@ mod tests {
             json!("#/$defs/ClientPolicy")
         );
         assert_eq!(
-            schema["properties"]["schemaVersion"]["const"],
+            schema["properties"]["schemaVersion"]["enum"],
+            json!([
+                GATEWAY_POLICY_SCHEMA_VERSION,
+                LEGACY_GATEWAY_POLICY_SCHEMA_VERSION
+            ])
+        );
+        assert_eq!(
+            schema["properties"]["schemaVersion"]["default"],
             json!(GATEWAY_POLICY_SCHEMA_VERSION)
         );
 
         // Paths helper sanity
-        assert!(gateway_policy_path().ends_with(".config/feather-hub/gateway-policy.json"));
+        assert!(gateway_policy_path().ends_with(".config/tachyon-hub/gateway-policy.json"));
         assert!(
             gateway_policy_schema_path()
-                .ends_with(".config/feather-hub/gateway-policy.schema.json")
+                .ends_with(".config/tachyon-hub/gateway-policy.schema.json")
         );
     }
 
@@ -2659,7 +2645,7 @@ mod tests {
         let doc = GatewayPolicyDocument::from_agent_api_config(&AgentApiConfig::default());
         let text = format_policy_pretty(&doc).expect("pretty format");
         assert!(text.contains("\"$schema\": \"./gateway-policy.schema.json\""));
-        assert!(text.contains("\"schemaVersion\": \"featherhub.gateway.policy/v1\""));
+        assert!(text.contains("\"schemaVersion\": \"tachyonhub.gateway.policy/v1\""));
         assert!(text.ends_with('\n'));
         let report = parse_and_validate_policy_text(&text, &[]);
         assert!(report.valid);

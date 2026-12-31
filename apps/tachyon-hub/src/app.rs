@@ -39,6 +39,7 @@ use crate::disk_mgr::{
 };
 use crate::fuzzy;
 use crate::hotkeys::{self, HotkeyAction};
+use crate::i18n::HubMsg;
 use crate::ipc::{
     self, IpcActivity, IpcClipboardSummary, IpcPermissions, IpcProviderSummary, IpcServerHandle,
     IpcShotSummary, LiveIpcState,
@@ -1698,31 +1699,22 @@ define_class!(
         #[unsafe(method(onMenuOpenAccessibility:))]
         fn on_menu_open_accessibility(&self, _sender: Option<&NSObject>) {
             self.hide_panel();
-            if let Some(url) = NSURL::URLWithString(&NSString::from_str(
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-            )) {
-                NSWorkspace::sharedWorkspace().openURL(&url);
-            }
+            let _ = window_mgr::open_privacy_pane(window_mgr::PrivacyPane::Accessibility);
         }
 
         #[unsafe(method(onMenuOpenScreenRecording:))]
         fn on_menu_open_screen_recording(&self, _sender: Option<&NSObject>) {
             self.hide_panel();
-            if let Some(url) = NSURL::URLWithString(&NSString::from_str(
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-            )) {
-                NSWorkspace::sharedWorkspace().openURL(&url);
+            if !window_mgr::is_screen_recording_granted() {
+                let _ = window_mgr::request_screen_recording();
             }
+            let _ = window_mgr::open_privacy_pane(window_mgr::PrivacyPane::ScreenRecording);
         }
 
         #[unsafe(method(onMenuOpenAutomation:))]
         fn on_menu_open_automation(&self, _sender: Option<&NSObject>) {
             self.hide_panel();
-            if let Some(url) = NSURL::URLWithString(&NSString::from_str(
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
-            )) {
-                NSWorkspace::sharedWorkspace().openURL(&url);
-            }
+            let _ = window_mgr::open_privacy_pane(window_mgr::PrivacyPane::Automation);
         }
 
         #[unsafe(method(onMenuQuit:))]
@@ -1766,7 +1758,7 @@ impl FeatherHubController {
         if let Some(btn) = status_item.button(mtm) {
             if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
                 &NSString::from_str("command.square.fill"),
-                Some(&NSString::from_str("FeatherHub")),
+                Some(&NSString::from_str("TachyonHub")),
             ) {
                 img.setTemplate(true);
                 btn.setImage(Some(&img));
@@ -2137,7 +2129,7 @@ impl FeatherHubController {
         }
         gear_btn.setContentTintColor(Some(&NSColor::colorWithCalibratedWhite_alpha(1.0, 0.68)));
         gear_btn.setToolTip(Some(&NSString::from_str(
-            "FeatherHub Settings (⌘,) — General, MCP & Agent, Clipboard, Permissions",
+            "TachyonHub Settings (⌘,) — General, Language, MCP & Agent, Clipboard, Permissions",
         )));
         unsafe {
             gear_btn.setTarget(Some(self));
@@ -2273,7 +2265,7 @@ impl FeatherHubController {
         handoff_btn.setTitle(&NSString::from_str("⌘⇧5 OFF"));
         handoff_btn.setFont(Some(&NSFont::systemFontOfSize_weight(10.0, 0.25)));
         handoff_btn.setToolTip(Some(&NSString::from_str(
-            "Opt-in: Intercept macOS ⌘⇧5 / ⌘⇧4 / ⌘⇧3 screenshots & recordings into FeatherHub (off restores Desktop)",
+            "Opt-in: Intercept macOS ⌘⇧5 / ⌘⇧4 / ⌘⇧3 screenshots & recordings into TachyonHub (off restores Desktop)",
         )));
         unsafe {
             handoff_btn.setTarget(Some(self));
@@ -2503,7 +2495,7 @@ impl FeatherHubController {
         ctx_handoff_btn.setTitle(&NSString::from_str("⌘⇧5 OFF"));
         ctx_handoff_btn.setFont(Some(&NSFont::systemFontOfSize_weight(10.0, 0.25)));
         ctx_handoff_btn.setToolTip(Some(&NSString::from_str(
-            "Opt-in: Intercept macOS ⌘⇧5 / ⌘⇧4 / ⌘⇧3 screenshots & recordings into FeatherHub (off restores Desktop)",
+            "Opt-in: Intercept macOS ⌘⇧5 / ⌘⇧4 / ⌘⇧3 screenshots & recordings into TachyonHub (off restores Desktop)",
         )));
         unsafe {
             ctx_handoff_btn.setTarget(Some(self));
@@ -3508,7 +3500,7 @@ impl FeatherHubController {
                 CGSize::new(w - perm_w - 34.0, 16.0),
             ));
             let hint = if !ax_ok && !is_tasks && !is_disk && !is_cb_tab && !is_jobs {
-                "⚠ Accessibility 未許可 — 右の Permissions から設定を開く（または permissions と検索）"
+                HubMsg::AccessibilityWarningFooter.t()
             } else if is_jobs {
                 "↩ Run/Start · ⌘↩ Stop · ⌃Tab Sub · ⌘E Services · ⌘G Clients"
             } else if is_cb_tab && is_shots {
@@ -3546,9 +3538,9 @@ impl FeatherHubController {
             ));
             let missing = (!ax_ok as u8) + (!sr_ok as u8);
             let title = if missing > 0 {
-                format!("⚠ Permissions ({missing})")
+                format!("⚠ {} ({missing})", tachyon_i18n::CommonMsg::Permissions.t())
             } else {
-                "✓ Permissions".to_string()
+                HubMsg::PermissionsBadgeOk.t().to_string()
             };
             pb.setTitle(&NSString::from_str(&title));
             let tint = if missing > 0 {
@@ -3604,47 +3596,46 @@ impl FeatherHubController {
         };
 
         add_item(
-            &format!("Open FeatherHub  ({l_lbl})"),
+            &format!("{}  ({l_lbl})", HubMsg::MenuOpenHub.t()),
             sel!(onMenuOpenLauncher:),
         );
         add_item(
-            &format!("Clipboard & Shots Drawer  ({c_lbl})"),
+            &format!("{}  ({c_lbl})", HubMsg::MenuClipboardDrawer.t()),
             sel!(onMenuOpenClipboard:),
         );
         add_item(
             &format!(
-                "Shots & Recordings Vault  (Auto-del {})",
+                "{}  ({} {})",
+                HubMsg::MenuShotsVault.t(),
+                HubMsg::MenuAutoDelPrefix.t(),
                 config::format_retention_label(cfg.screenshot_retention_hours)
             ),
             sel!(onMenuOpenShots:),
         );
         add_item(
-            &format!("System Processes (Procs)  ({t_lbl})"),
+            &format!("{}  ({t_lbl})", HubMsg::MenuProcs.t()),
             sel!(onMenuOpenTasks:),
         );
-        add_item("Disk & Storage Explorer", sel!(onMenuOpenDisk:));
-        add_item("Settings…  (⌘,)", sel!(onMenuOpenSettings:));
+        add_item(HubMsg::MenuDiskExplorer.t(), sel!(onMenuOpenDisk:));
+        add_item(HubMsg::MenuSettings.t(), sel!(onMenuOpenSettings:));
         let mcp_serving = self.ivars().ipc_server_handle.borrow().is_some();
         add_item(
             if mcp_serving {
-                "MCP & Agent Settings…  (● Serving)"
+                HubMsg::MenuMcpServing.t()
             } else {
-                "MCP & Agent Settings…  (○ Stopped)"
+                HubMsg::MenuMcpStopped.t()
             },
             sel!(onMenuOpenMcpSettings:),
         );
-        add_item("Jobs & Services Manager…  (⌘E)", sel!(onMenuManageScripts:));
-        add_item(
-            "MCP Gateway (Clients × Services)…",
-            sel!(onMenuOpenGatewaySettings:),
-        );
+        add_item(HubMsg::MenuJobsManager.t(), sel!(onMenuManageScripts:));
+        add_item(HubMsg::MenuGateway.t(), sel!(onMenuOpenGatewaySettings:));
         menu.addItem(&NSMenuItem::separatorItem(mtm));
 
         let handoff_on = cfg.capture_macos_handoff && capture_inbox::is_macos_capture_handoff_active();
         let handoff_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Intercept macOS ⌘⇧5 / ⌘⇧4 / ⌘⇧3 (Opt-in)"),
+                &NSString::from_str(HubMsg::MenuInterceptMacOS.t()),
                 Some(sel!(onMenuToggleMacOSHandoff:)),
                 &NSString::from_str(""),
             )
@@ -3659,36 +3650,36 @@ impl FeatherHubController {
         }
         menu.addItem(&handoff_mi);
         add_item(
-            &format!("Quick Capture Area  ({s_lbl})"),
+            &format!("{}  ({s_lbl})", HubMsg::MenuQuickCaptureArea.t()),
             sel!(onMenuCaptureArea:),
         );
-        add_item("Scrolling Screenshot Capture…", sel!(onMenuCaptureScroll:));
-        add_item("Quick Capture Full Screen", sel!(onMenuCaptureFullScreen:));
-        add_item("Annotate Clipboard Image", sel!(onMenuAnnotateClipboard:));
+        add_item(HubMsg::MenuScrollingCapture.t(), sel!(onMenuCaptureScroll:));
+        add_item(HubMsg::MenuQuickCaptureFull.t(), sel!(onMenuCaptureFullScreen:));
+        add_item(HubMsg::MenuAnnotateClipboard.t(), sel!(onMenuAnnotateClipboard:));
         menu.addItem(&NSMenuItem::separatorItem(mtm));
 
-        add_item("Snap: Left Half  (⌃⌥←)", sel!(onMenuSnapLeft:));
-        add_item("Snap: Right Half  (⌃⌥→)", sel!(onMenuSnapRight:));
-        add_item("Snap: Maximize  (⌃⌥↩)", sel!(onMenuSnapMax:));
-        add_item("Snap: Center  (⌃⌥C)", sel!(onMenuSnapCenter:));
-        add_item("Snap: Restore  (⌃⌥⌫)", sel!(onMenuSnapRestore:));
+        add_item(HubMsg::MenuSnapLeft.t(), sel!(onMenuSnapLeft:));
+        add_item(HubMsg::MenuSnapRight.t(), sel!(onMenuSnapRight:));
+        add_item(HubMsg::MenuSnapMax.t(), sel!(onMenuSnapMax:));
+        add_item(HubMsg::MenuSnapCenter.t(), sel!(onMenuSnapCenter:));
+        add_item(HubMsg::MenuSnapRestore.t(), sel!(onMenuSnapRestore:));
         menu.addItem(&NSMenuItem::separatorItem(mtm));
 
         let switch_title = if cfg.launcher_hotkey == "cmd+space" {
-            "Switch Launcher Shortcut to ⌥Space"
+            HubMsg::MenuSwitchToOptSpace.t()
         } else {
-            "Switch Launcher Shortcut to ⌘Space"
+            HubMsg::MenuSwitchToCmdSpace.t()
         };
         add_item(switch_title, sel!(onMenuToggleLauncherHotkey:));
-        add_item("Edit Config JSON (Hotkeys / Local Embeddings)…", sel!(onMenuOpenConfig:));
-        add_item("Reset Tab Order to Default", sel!(onMenuResetTabOrder:));
-        add_item("Reload Apps & Jobs", sel!(onMenuReloadIndex:));
+        add_item(HubMsg::MenuEditConfig.t(), sel!(onMenuOpenConfig:));
+        add_item(HubMsg::MenuResetTabOrder.t(), sel!(onMenuResetTabOrder:));
+        add_item(HubMsg::MenuReloadIndex.t(), sel!(onMenuReloadIndex:));
 
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         let perm_hdr = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
-                &NSString::from_str("Permissions"),
+                &NSString::from_str(tachyon_i18n::CommonMsg::Permissions.t()),
                 None,
                 &NSString::from_str(""),
             )
@@ -3700,27 +3691,27 @@ impl FeatherHubController {
         let sr_ok = window_mgr::is_screen_recording_granted();
         add_item(
             if ax_ok {
-                "✓ Accessibility (Snap / Auto-Paste / Scroll) — Granted"
+                HubMsg::MenuPermAccessibilityGranted.t()
             } else {
-                "⚠ Accessibility (Snap / Auto-Paste / Scroll) — Open Settings…"
+                HubMsg::MenuPermAccessibilityNeeded.t()
             },
             sel!(onMenuOpenAccessibility:),
         );
         add_item(
             if sr_ok {
-                "✓ Screen Recording (Screenshots / Scroll) — Granted"
+                HubMsg::MenuPermScreenGranted.t()
             } else {
-                "⚠ Screen Recording (Screenshots / Scroll) — Open Settings…"
+                HubMsg::MenuPermScreenNeeded.t()
             },
             sel!(onMenuOpenScreenRecording:),
         );
         add_item(
-            "→ Automation (Browser Tabs) — Open Settings…",
+            HubMsg::MenuPermAutomation.t(),
             sel!(onMenuOpenAutomation:),
         );
 
         menu.addItem(&NSMenuItem::separatorItem(mtm));
-        add_item("Quit FeatherHub", sel!(onMenuQuit:));
+        add_item(HubMsg::MenuQuitHub.t(), sel!(onMenuQuit:));
         self.ivars().status_item.setMenu(Some(&menu));
     }
 
@@ -6178,7 +6169,7 @@ impl FeatherHubController {
                     MainDelivery::IpcFocusActivity { id, reply_tx: tx },
                 );
                 rx.recv_timeout(Duration::from_millis(1800))
-                    .map_err(|_| "Timed out waiting for FeatherHub UI thread".to_string())?
+                    .map_err(|_| "Timed out waiting for TachyonHub UI thread".to_string())?
             });
             let refresh_cb: ipc::RefreshCallback = Arc::new(move || {
                 dispatch_to_main(weak_for_refresh.clone(), MainDelivery::IpcRefreshRequested);
@@ -6269,6 +6260,7 @@ impl FeatherHubController {
                 let weak_scripts = Weak::new(self);
                 let weak_jobs_mgr = SendWeakObj(Weak::new(self));
                 let weak_reload = Weak::new(self);
+                let weak_lang = Weak::new(self);
                 let state_read = Arc::clone(&self.ivars().ipc_state);
                 let state_clear = Arc::clone(&self.ivars().ipc_state);
                 let cbs = McpSettingsCallbacks {
@@ -6280,7 +6272,7 @@ impl FeatherHubController {
                     }),
                     on_test: Box::new(move || {
                         let Some(ctrl) = weak_test.load() else {
-                            return Err("FeatherHub controller unavailable".to_string());
+                            return Err("TachyonHub controller unavailable".to_string());
                         };
                         if ctrl.ivars().ipc_server_handle.borrow().is_none() {
                             return Err("Serve MCP is currently OFF. Toggle Serve MCP ON to test.".to_string());
@@ -6290,7 +6282,7 @@ impl FeatherHubController {
                                 let ver = val["version"].as_str().unwrap_or("0.1.0");
                                 let pid = val["pid"].as_u64().unwrap_or(0);
                                 let proto = val["protocol"].as_str().unwrap_or(ipc::IPC_PROTOCOL);
-                                Ok(format!("FeatherHub v{ver} (PID {pid}) — {proto} ready"))
+                                Ok(format!("TachyonHub v{ver} (PID {pid}) — {proto} ready"))
                             }
                             Err(err) => Err(err),
                         }
@@ -6348,19 +6340,24 @@ impl FeatherHubController {
                         }
                     }),
                     on_open_permission_pane: Box::new(|kind| {
-                        let url_str = match kind {
-                            "accessibility" => {
-                                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-                            }
+                        let pane = match kind {
+                            "accessibility" => window_mgr::PrivacyPane::Accessibility,
                             "screen_recording" => {
-                                "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+                                if !window_mgr::is_screen_recording_granted() {
+                                    let _ = window_mgr::request_screen_recording();
+                                }
+                                window_mgr::PrivacyPane::ScreenRecording
                             }
-                            _ => {
-                                "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"
-                            }
+                            _ => window_mgr::PrivacyPane::Automation,
                         };
-                        if let Some(url) = NSURL::URLWithString(&NSString::from_str(url_str)) {
-                            NSWorkspace::sharedWorkspace().openURL(&url);
+                        let _ = window_mgr::open_privacy_pane(pane);
+                    }),
+                    on_language_changed: Box::new(move || {
+                        if let Some(ctrl) = weak_lang.load() {
+                            let mtm_cb = MainThreadMarker::from(&*ctrl);
+                            ctrl.rebuild_status_menu(mtm_cb);
+                            let cur_mode = ctrl.ivars().mode.get();
+                            ctrl.layout_for_mode(mtm_cb, cur_mode, false);
                         }
                     }),
                 };
@@ -8472,12 +8469,17 @@ impl FeatherHubController {
                     }
                     ItemPayload::OpenPermissionSettings { pane } => {
                         self.hide_panel();
-                        let url_str = format!(
-                            "x-apple.systempreferences:com.apple.preference.security?{pane}"
-                        );
-                        if let Some(url) = NSURL::URLWithString(&NSString::from_str(&url_str)) {
-                            NSWorkspace::sharedWorkspace().openURL(&url);
-                        }
+                        let target = match pane {
+                            "Privacy_Accessibility" => window_mgr::PrivacyPane::Accessibility,
+                            "Privacy_ScreenCapture" => {
+                                if !window_mgr::is_screen_recording_granted() {
+                                    let _ = window_mgr::request_screen_recording();
+                                }
+                                window_mgr::PrivacyPane::ScreenRecording
+                            }
+                            _ => window_mgr::PrivacyPane::Automation,
+                        };
+                        let _ = window_mgr::open_privacy_pane(target);
                     }
                 }
             }

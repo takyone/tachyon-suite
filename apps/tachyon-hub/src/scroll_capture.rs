@@ -586,7 +586,7 @@ fn unique_scroll_temp_path() -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    std::env::temp_dir().join(format!("featherhub_scroll_{pid}_{seq}_{nanos}.png"))
+    std::env::temp_dir().join(format!("tachyonhub_scroll_{pid}_{seq}_{nanos}.png"))
 }
 
 fn capture_rect_frame(cg_rect: CGRect) -> Option<(RgbaFrame, f64)> {

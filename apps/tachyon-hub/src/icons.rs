@@ -1,17 +1,13 @@
-//! Offline local icon loader for FeatherHub Services (Jobs) and Clients (Agent Profiles).
+//! Offline local icon loader for TachyonHub Services (Jobs) and Clients (Agent Profiles).
 //!
-//! Strictly local-file only (zero remote URL fetches, zero new crates, zero external network):
-//! - Raster / native vector files (`.png`, `.jpg`, `.jpeg`, `.webp`, `.heic`, `.icns`, `.gif`,
-//!   `.tiff`, `.bmp`, `.pdf`) load directly via AppKit `NSImage`.
-//! - macOS `.app` bundles resolve crisp native app icons via `NSWorkspace::iconForFile`.
-//! - Local `.svg` files are rasterized offline via macOS `/usr/bin/qlmanage -t -s 128` and cached
-//!   under `~/.config/feather-hub/icons_cache/<hash>.png` keyed by `(canonical_path, len, mtime)`.
+//! Strictly local-file only (zero remote URL fetches, zero external network):
+//! - Delegates shared raster/SVG validation, offline `/usr/bin/qlmanage` rasterization, and
+//!   AppKit `NSImage` loading to `tachyon-ui::icons`.
+//! - Also resolves macOS `.app` bundle icons via `NSWorkspace::iconForFile` and native `.pdf`/`.heic`
+//!   files directly via `NSImage`.
+//! - Caches rasterized `.svg` thumbnails under `~/.config/tachyon-hub/icons_cache/`.
 
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::UNIX_EPOCH;
 
 use objc2::rc::Retained;
 use objc2::AnyThread;
@@ -30,9 +26,13 @@ fn icons_cache_dir() -> PathBuf {
 }
 
 /// Validates that `raw` points to a local filesystem icon path (rejecting remote URLs
-/// and unsupported extensions). Does not require the path to exist yet during pure validation,
-/// though `load_local_icon_image` checks existence on disk.
+/// and unsupported extensions). Uses `tachyon_ui::icons::validate_local_icon_path` for
+/// existing standard raster/SVG files while also permitting syntax-only validation of
+/// configured paths and macOS `.app` / `.pdf` / `.heic` / `.tif` assets.
 pub fn validate_local_icon_path(raw: &str) -> Result<PathBuf, String> {
+    if let Ok(validated) = tachyon_ui::icons::validate_local_icon_path(raw) {
+        return Ok(validated);
+    }
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err("Icon path must not be empty".to_string());
@@ -62,79 +62,20 @@ pub fn validate_local_icon_path(raw: &str) -> Result<PathBuf, String> {
     Ok(expanded)
 }
 
-fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for &b in bytes {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x100000001b3);
-    }
-    h
-}
-
-/// Rasterizes a local `.svg` file into a cached 128px PNG using macOS `/usr/bin/qlmanage`
-/// (100% offline, zero external network). Returns the cached PNG path on success.
+/// Rasterizes a local `.svg` file into a cached 128px PNG via `tachyon_ui::icons::rasterize_svg_to_cache`
+/// (100% offline via `/usr/bin/qlmanage`, zero external network).
+#[allow(dead_code)]
 pub fn rasterize_svg_to_cache(svg_path: &Path, cache_dir: &Path) -> Result<PathBuf, String> {
-    let meta = fs::metadata(svg_path)
-        .map_err(|e| format!("SVG file unreadable ({}): {e}", svg_path.display()))?;
-    if !meta.is_file() {
-        return Err(format!("SVG path is not a regular file: {}", svg_path.display()));
-    }
-    let canonical = fs::canonicalize(svg_path).unwrap_or_else(|_| svg_path.to_path_buf());
-    let mtime = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let key = format!("{}|{}|{}", canonical.to_string_lossy(), meta.len(), mtime);
-    let hash = fnv1a_64(key.as_bytes());
-    let target = cache_dir.join(format!("svg_{hash:016x}.png"));
-
-    if target.is_file() {
-        return Ok(target);
-    }
-
-    fs::create_dir_all(cache_dir)
-        .map_err(|e| format!("Failed creating icon cache dir {}: {e}", cache_dir.display()))?;
-    let _ = fs::set_permissions(cache_dir, fs::Permissions::from_mode(0o700));
-
-    let work_dir = cache_dir.join(format!(".tmp_{}_{:016x}", std::process::id(), hash));
-    let _ = fs::remove_dir_all(&work_dir);
-    fs::create_dir_all(&work_dir)
-        .map_err(|e| format!("Failed creating SVG temp dir: {e}"))?;
-
-    let status = Command::new("/usr/bin/qlmanage")
-        .args(["-t", "-s", "128", "-o"])
-        .arg(&work_dir)
-        .arg(&canonical)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
-
-    let produced = canonical
-        .file_name()
-        .and_then(|n| n.to_str())
-        .map(|name| work_dir.join(format!("{name}.png")));
-
-    let res = match (status, produced) {
-        (Ok(st), Some(p)) if st.success() && p.is_file() => {
-            fs::rename(&p, &target)
-                .or_else(|_| fs::copy(&p, &target).map(|_| ()))
-                .map_err(|e| format!("Failed caching rasterized SVG PNG: {e}"))?;
-            Ok(target)
-        }
-        (Ok(st), _) => Err(format!("qlmanage failed with status {st}")),
-        (Err(e), _) => Err(format!("Failed running /usr/bin/qlmanage: {e}")),
-    };
-
-    let _ = fs::remove_dir_all(&work_dir);
-    res
+    tachyon_ui::icons::rasterize_svg_to_cache(svg_path, cache_dir, 128)
 }
 
 /// Loads an `NSImage` for any validated local icon file (`.svg`, `.png`, `.jpg`, `.webp`,
 /// `.icns`, `.pdf`, `.app`). Returns `None` if the path is invalid or missing.
 #[allow(dead_code)]
 pub fn load_local_icon_image(raw: &str) -> Option<Retained<NSImage>> {
+    if let Ok(validated) = tachyon_ui::icons::validate_local_icon_path(raw) {
+        return tachyon_ui::icons::load_local_icon_image(&validated, &icons_cache_dir(), 128);
+    }
     let path = validate_local_icon_path(raw).ok()?;
     if !path.exists() {
         return None;
@@ -151,13 +92,7 @@ pub fn load_local_icon_image(raw: &str) -> Option<Retained<NSImage>> {
         return Some(ws.iconForFile(&ns_path));
     }
 
-    let load_path = if ext == "svg" {
-        rasterize_svg_to_cache(&path, &icons_cache_dir()).ok()?
-    } else {
-        path
-    };
-
-    let ns_path = NSString::from_str(&load_path.to_string_lossy());
+    let ns_path = NSString::from_str(&path.to_string_lossy());
     NSImage::initWithContentsOfFile(NSImage::alloc(), &ns_path)
 }
 
@@ -186,7 +121,11 @@ pub fn default_client_app_icon(profile_name: &str) -> Option<Retained<NSImage>> 
             PathBuf::from(format!("{home}/Applications/agentmixer.app")),
             PathBuf::from("/Applications/agentmixer.app"),
         ],
-        "default" | "featherhub" => vec![PathBuf::from("/Applications/FeatherHub.app")],
+        "default" | "tachyonhub" | "featherhub" => vec![
+            PathBuf::from("/Applications/TachyonHub.app"),
+            PathBuf::from(format!("{home}/Applications/TachyonHub.app")),
+            PathBuf::from("/Applications/FeatherHub.app"),
+        ],
         _ => Vec::new(),
     };
 
@@ -236,12 +175,15 @@ mod tests {
 
     #[test]
     fn rasterize_svg_to_cache_produces_and_reuses_png() {
+        use std::fs;
+        use std::time::UNIX_EPOCH;
+
         let nanos = std::time::SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let dir = std::env::temp_dir().join(format!(
-            "feather_hub_svg_cache_{}_{}",
+            "tachyon_hub_svg_cache_{}_{}",
             std::process::id(),
             nanos
         ));
