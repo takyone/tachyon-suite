@@ -2,6 +2,11 @@
 
 All notable changes to Tachyon Suite (`TachyonHub`, `TachyonNotch`, `TachyonBar`, `TachyonMixer`) are documented in this file.
 
+## [hub-v0.1.1] - 2026-12-31
+
+### Features & Improvements
+- feat: add beta release channel, remote release workflow, and isolated e2e macOS visual suite (#1) (`603c9be`)
+
 ## [v0.1.0] - 2026-12-31
 
 ### Initial Public Release

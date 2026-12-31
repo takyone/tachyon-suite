@@ -7663,7 +7663,10 @@ mod tests {
         assert_eq!(init["id"], 1);
         assert_eq!(init["result"]["protocolVersion"], "2024-11-05");
         assert_eq!(init["result"]["serverInfo"]["name"], "tachyon-hub");
-        assert_eq!(init["result"]["serverInfo"]["version"], "0.1.0");
+        assert_eq!(
+            init["result"]["serverInfo"]["version"],
+            env!("CARGO_PKG_VERSION")
+        );
         assert!(init["result"]["capabilities"]["tools"].is_object());
         assert!(init["result"]["capabilities"]["prompts"].is_object());
 
