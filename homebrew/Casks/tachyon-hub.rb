@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 cask "tachyon-hub" do
-  version "0.1.0"
+  version "0.1.1"
   sha256 :no_check
 
-  url "https://github.com/takyone/tachyon-suite/releases/download/v#{version}/TachyonHub-#{version}-arm64.zip"
+  url "https://github.com/takyone/tachyon-suite/releases/download/hub-v#{version}/TachyonHub-#{version}-arm64.zip"
   name "TachyonHub"
   desc "Local-first launcher, disk/screenshot tool, and Agent-First MCP hub"
   homepage "https://github.com/takyone/tachyon-suite/tree/main/apps/tachyon-hub"
