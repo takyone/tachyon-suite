@@ -2,13 +2,14 @@
   <h1>Tachyon Suite</h1>
   <p>Four small, lightweight personal macOS utilities written in pure Rust &amp; native AppKit — built to keep everyday macOS work fast, private, and comfortable for both humans and AI agents.</p>
   <p>
-    <a href="README.md"><strong>English</strong></a> · <a href="README.ja.md">日本語</a> · <a href="docs/DEVELOPMENT.md">For Developers</a> · <a href="SECURITY.md">Security</a> · <a href="docs/CONFIG_PROTOCOL.md">Config Protocol</a>
+    <a href="README.md"><strong>English</strong></a> · <a href="README.ja.md">日本語</a> · <a href="docs/DEVELOPMENT.md">For Developers</a> · <a href="SECURITY.md">Security</a> · <a href="docs/CONFIG_PROTOCOL.md">Config Protocol</a> · <a href="https://github.com/sponsors/takyone">Sponsor</a>
   </p>
   <p>
     <img src="https://img.shields.io/badge/macOS-14.2%2B%20%7C%20Bar%2026%2B-111827?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.2+ (Bar: macOS 26 Tahoe)" />
     <img src="https://img.shields.io/badge/Rust-Native%20AppKit%20(objc2)-1f2937?style=flat-square&logo=rust&logoColor=white" alt="Rust + Native AppKit" />
     <img src="https://img.shields.io/badge/Size-6.2%20MB%20Combined-0f766e?style=flat-square" alt="6.2 MB combined across all 4 apps" />
     <img src="https://img.shields.io/badge/Zero%20Telemetry-sTLA%2B%20%2F%20Verus%20Verified-0f766e?style=flat-square" alt="Zero Telemetry verified by sTLA+ and Verus" />
+    <a href="https://github.com/sponsors/takyone"><img src="https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?style=flat-square&logo=githubsponsors&logoColor=white" alt="GitHub Sponsors" /></a>
     <img src="https://img.shields.io/badge/License-MIT-0f766e?style=flat-square" alt="MIT License" />
   </p>
   <br />
@@ -127,7 +128,7 @@ tyhub update --app hub          # Upgrade via Homebrew
 Rather than asking you to take "offline-first" on trust, every release is checked automatically across three layers:
 
 1. **No background network calls by design** — State-machine models in [`specs/`](specs/) (`sTLA+`, 7 specs) exhaustively verify invariants including `NoImplicitUpdateCheck` (updates run only on explicit user action) and `NoIncognitoLeak` (private/incognito contexts stay hidden from agents).
-2. **Machine-checked Rust policy proofs** — [`crates/tachyon-policy`](crates/tachyon-policy) (`#![forbid(unsafe_code)]`, zero external dependencies) carries **44 Verus proofs** (`0` `admit()`/`assume()`) proving loopback-only network guards, explicit update URL pinning, IAM deny-precedence, and volume/bounds safety.
+2. **Machine-checked Rust policy proofs** — [`crates/tachyon-policy`](crates/tachyon-policy) (`#![forbid(unsafe_code)]`, zero external dependencies) carries **54 Verus proofs** (`0` `admit()`/`assume()`) proving loopback-only network guards, explicit update URL pinning, Stable/Beta channel gating, IAM deny-precedence, and volume/bounds safety.
 3. **Dependency & Mach-O binary linkage audit** — [`scripts/verify_no_telemetry.sh`](scripts/verify_no_telemetry.sh) verifies zero HTTP/TLS crates in `Cargo.lock` and inspects compiled binaries with `otool -L` and `nm -u` to ensure none link `CFNetwork`, `NSURLSession`, `libcurl`, or `Network.framework`.
 
 ---
@@ -156,6 +157,10 @@ Looking to build from source, explore the Rust workspace, run `sTLA+` / `Verus` 
 - **[Developer & Contributor Guide](docs/DEVELOPMENT.md)** ([日本語](docs/DEVELOPMENT.ja.md)) — source build, workspace layout, Shift-Left hooks, and per-app release scripts
 - **[Verification Plan](docs/VERIFICATION_PLAN.md)** & **[Security Policy](SECURITY.md)** — full formal proof coverage and security boundaries
 - **[Config Protocol](docs/CONFIG_PROTOCOL.md)** & **[Provider Protocol](docs/PROVIDER_PROTOCOL.md)** — declarative JSON schemas for `services.d/`, `providers/`, and `policies.d/`
+
+## Support
+
+All four apps are free, MIT-licensed, and stay free of in-app nag screens or feature locks. If Tachyon Suite makes your daily Mac workflow a little nicer, optional tips via [GitHub Sponsors](https://github.com/sponsors/takyone) help cover the Apple Developer Program fee and ongoing maintenance.
 
 ## License
 
