@@ -5004,14 +5004,19 @@ fn send_ipc_request_at_inner(
         .map_err(|e| IpcClientError::Other(format!("Failed to serialize IPC request: {e}")))?;
     line.push('\n');
 
-    stream
+    let write_err = stream
         .write_all(line.as_bytes())
         .and_then(|_| stream.flush())
-        .map_err(|e| IpcClientError::Other(format!("Failed to send IPC request: {e}")))?;
+        .err();
 
     let raw_reply = match read_bounded_line(&stream, MAX_RESPONSE_BYTES) {
         ReadLineOutcome::Line(s) => s,
         ReadLineOutcome::Empty => {
+            if let Some(e) = write_err {
+                return Err(IpcClientError::Other(format!(
+                    "Failed to send IPC request: {e}"
+                )));
+            }
             return Err(IpcClientError::Other(
                 "TachyonHub IPC server closed the connection without replying".to_string(),
             ));
@@ -5022,6 +5027,11 @@ fn send_ipc_request_at_inner(
             ));
         }
         ReadLineOutcome::IoError(e) => {
+            if let Some(we) = write_err {
+                return Err(IpcClientError::Other(format!(
+                    "Failed to send IPC request: {we}"
+                )));
+            }
             return Err(IpcClientError::Other(format!(
                 "Failed to read IPC response: {e}"
             )));
