@@ -1,0 +1,102 @@
+version: 1
+rules:
+  - expected: macOS
+    pattern: /\bMacOS\b|\bMACOS\b|\bmac OS\b/
+  - expected: TachyonHub
+    pattern: /\bTachyon Hub\b|\btachyonhub\b/
+  - expected: TachyonNotch
+    pattern: /\bTachyon Notch\b|\btachyonnotch\b/
+  - expected: TachyonBar
+    pattern: /\bTachyon Bar\b|\btachyonbar\b/
+  - expected: TachyonMixer
+    pattern: /\bTachyon Mixer\b|\btachyonmixer\b/
+  - expected: GitHub
+    pattern: /\bGithub\b|\bgithub\b(?![./-])/
+  - expected: Homebrew
+    pattern: /\bHomeBrew\b/
+  - expected: スクリーンショット
+    pattern: /スクリーン・ショット/
+  - expected: クリップボード
+    pattern: /クリップ・ボード/
+  - expected: メニューバー
+    pattern: /メニュー・バー/
+  - expected: ウィンドウ
+    pattern: /ウインドウ/
+  - expected: フォルダー
+    pattern: /フォルダ(?![ー])/
+    specs:
+      - from: フォルダを開く
+        to: フォルダーを開く
+  - expected: サーバー
+    pattern: /サーバ(?![ー])/
+    specs:
+      - from: ローカルサーバ
+        to: ローカルサーバー
+  - expected: ユーザー
+    pattern: /ユーザ(?![ー])/
+    specs:
+      - from: ユーザ操作
+        to: ユーザー操作
+  - expected: プロバイダー
+    pattern: /プロバイダ(?![ー])/
+    specs:
+      - from: 外部プロバイダ
+        to: 外部プロバイダー
+  - expected: エディター
+    pattern: /エディタ(?![ー])/
+    specs:
+      - from: 注釈エディタ
+        to: 注釈エディター
+  - expected: エクスプローラー
+    pattern: /エクスプローラ(?![ー])/
+    specs:
+      - from: 容量エクスプローラ
+        to: 容量エクスプローラー
+  - expected: ヘッダー
+    pattern: /ヘッダ(?![ー])/
+    specs:
+      - from: 固定ヘッダ
+        to: 固定ヘッダー
+  - expected: トリガー
+    pattern: /トリガ(?![ー])/
+    specs:
+      - from: アプリトリガ
+        to: アプリトリガー
+  - expected: フィルター
+    pattern: /フィルタ(?![ー])/
+    specs:
+      - from: 秘匿フィルタ
+        to: 秘匿フィルター
+  - expected: ドライバ
+    pattern: /ドライバー/
+    specs:
+      - from: 仮想ドライバー
+        to: 仮想ドライバ
+  - expected: システム設定
+    pattern: /システム環境設定/
+    specs:
+      - from: システム環境設定を開く
+        to: システム設定を開く
+  - expected: ゴミ箱
+    pattern: /ごみ箱/
+    specs:
+      - from: ごみ箱へ移動
+        to: ゴミ箱へ移動
+  - expected: ペースト
+    pattern: /貼付/
+    specs:
+      - from: 自動貼付
+        to: 自動ペースト
+  - expected: スリープ防止
+    pattern: /起動維持/
+    specs:
+      - from: 起動維持オプション
+        to: スリープ防止オプション
+  - expected: 閉じたまま
+    pattern: /閉蓋/
+    specs:
+      - from: 閉蓋時も維持
+        to: 閉じたまま時も維持
+  - expected: バイブコーディング
+    pattern: /Vibe Coding|vibe-coding/i
+    prh: 日本語本文では「バイブコーディング」に統一（コード・英語引用は除外）

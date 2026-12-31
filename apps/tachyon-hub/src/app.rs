@@ -1717,6 +1717,17 @@ define_class!(
             let _ = window_mgr::open_privacy_pane(window_mgr::PrivacyPane::Automation);
         }
 
+        #[unsafe(method(onMenuCheckForUpdates:))]
+        fn on_menu_check_for_updates(&self, _sender: Option<&NSObject>) {
+            let mtm = MainThreadMarker::from(self);
+            self.hide_panel();
+            tachyon_ui::present_update_check_dialog(
+                mtm,
+                tachyon_core::paths::TachyonApp::Hub,
+                env!("CARGO_PKG_VERSION"),
+            );
+        }
+
         #[unsafe(method(onMenuQuit:))]
         fn on_menu_quit(&self, _sender: Option<&NSObject>) {
             let mtm = MainThreadMarker::from(self);
@@ -3711,6 +3722,10 @@ impl FeatherHubController {
         );
 
         menu.addItem(&NSMenuItem::separatorItem(mtm));
+        add_item(
+            tachyon_i18n::CommonMsg::CheckForUpdates.t(),
+            sel!(onMenuCheckForUpdates:),
+        );
         add_item(HubMsg::MenuQuitHub.t(), sel!(onMenuQuit:));
         self.ivars().status_item.setMenu(Some(&menu));
     }

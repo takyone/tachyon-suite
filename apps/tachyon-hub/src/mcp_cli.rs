@@ -4,8 +4,17 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use tachyon_core::fs_safe::{ensure_private_dir, write_private_file_atomic};
+use tachyon_core::paths::TachyonApp;
+use tachyon_core::updater::{
+    check_for_update_explicit, detect_install_method, installed_homebrew_apps,
+    open_validated_release_page, run_homebrew_upgrade, InstallMethod, UpdateStatus,
+};
 
-use crate::config::FeatherHubConfig;
+use crate::config::{
+    config_dir, config_path, jobs_store_path, policies_dropin_dir, providers_dir,
+    services_dropin_dir, FeatherHubConfig,
+};
 use crate::gateway_policy::{
     self, AclDecision, DiagnosticSeverity, GatewayPolicyDocument, PolicyDiagnostic,
     PolicyValidationReport, GATEWAY_POLICY_SCHEMA_FILENAME,
@@ -26,7 +35,24 @@ const MAX_CLI_POLICY_BYTES: u64 = 4 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliCommand {
     Help,
-    Version,
+    Version {
+        json: bool,
+    },
+    Update {
+        check_only: bool,
+        apps: Vec<TachyonApp>,
+        open_page: bool,
+        json: bool,
+    },
+    ConfigPaths {
+        json: bool,
+    },
+    ConfigInit {
+        json: bool,
+    },
+    ConfigValidate {
+        json: bool,
+    },
     Status {
         json: bool,
     },
@@ -304,7 +330,19 @@ fn parse_mcp_stdio_command(tokens: &[&str]) -> Result<CliCommand, String> {
 fn parse_cli_tokens(tokens: &[&str]) -> Result<CliCommand, String> {
     match tokens[0] {
         "--help" | "-h" | "help" => Ok(CliCommand::Help),
-        "--version" | "-V" | "version" => Ok(CliCommand::Version),
+        "--version" | "-V" | "version" => {
+            let mut json_out = false;
+            for &tok in &tokens[1..] {
+                match tok {
+                    "--json" => json_out = true,
+                    "--help" | "-h" => return Ok(CliCommand::Help),
+                    other => return Err(format!("Unknown flag for `version`: '{other}'")),
+                }
+            }
+            Ok(CliCommand::Version { json: json_out })
+        }
+        "update" => parse_update_command(&tokens[1..]),
+        "config" => parse_config_command(&tokens[1..]),
         "--mcp" | "mcp" => parse_mcp_stdio_command(tokens),
         tok if tok == "--profile" || tok.starts_with("--profile=") => {
             parse_mcp_stdio_command(tokens)
@@ -341,6 +379,88 @@ fn parse_cli_tokens(tokens: &[&str]) -> Result<CliCommand, String> {
         "jobs" => parse_jobs_command(&tokens[1..]),
         "gateway" => parse_gateway_command(&tokens[1..]),
         other => Err(format!("Unknown command: '{other}'")),
+    }
+}
+
+fn parse_update_app_target(raw: &str) -> Result<Vec<TachyonApp>, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "hub" | "tachyon-hub" => Ok(vec![TachyonApp::Hub]),
+        "notch" | "tachyon-notch" => Ok(vec![TachyonApp::Notch]),
+        "bar" | "tachyon-bar" => Ok(vec![TachyonApp::Bar]),
+        "mixer" | "tachyon-mixer" => Ok(vec![TachyonApp::Mixer]),
+        "all" | "suite" => Ok(TachyonApp::ALL.to_vec()),
+        other => Err(format!(
+            "Invalid `--app` value '{other}': expected `hub`, `notch`, `bar`, `mixer`, or `all`"
+        )),
+    }
+}
+
+fn parse_update_command(tokens: &[&str]) -> Result<CliCommand, String> {
+    let mut check_only = false;
+    let mut open_page = false;
+    let mut json_out = false;
+    let mut apps: Vec<TachyonApp> = Vec::new();
+
+    let mut i = 0;
+    while i < tokens.len() {
+        let tok = tokens[i];
+        if tok == "--help" || tok == "-h" || tok == "help" {
+            return Ok(CliCommand::Help);
+        } else if tok == "--check" || tok == "check" {
+            check_only = true;
+        } else if tok == "--open" {
+            open_page = true;
+        } else if tok == "--json" {
+            json_out = true;
+        } else if tok == "--all" {
+            apps = TachyonApp::ALL.to_vec();
+        } else if tok == "--app" || tok.starts_with("--app=") {
+            let val = next_flag_value(tokens, &mut i, "--app")?;
+            for part in val.split(',') {
+                for app in parse_update_app_target(part)? {
+                    if !apps.contains(&app) {
+                        apps.push(app);
+                    }
+                }
+            }
+        } else {
+            return Err(format!("Unknown argument for `update`: '{tok}'"));
+        }
+        i += 1;
+    }
+
+    if apps.is_empty() {
+        apps.push(TachyonApp::Hub);
+    }
+
+    Ok(CliCommand::Update {
+        check_only,
+        apps,
+        open_page,
+        json: json_out,
+    })
+}
+
+fn parse_config_command(tokens: &[&str]) -> Result<CliCommand, String> {
+    let Some(&sub) = tokens.first() else {
+        return Err("Missing `config` subcommand (expected `paths`, `init`, or `validate`)".into());
+    };
+    let mut json_out = false;
+    for &tok in &tokens[1..] {
+        match tok {
+            "--json" => json_out = true,
+            "--help" | "-h" => return Ok(CliCommand::Help),
+            other => return Err(format!("Unknown flag for `config {sub}`: '{other}'")),
+        }
+    }
+    match sub {
+        "--help" | "-h" | "help" => Ok(CliCommand::Help),
+        "paths" => Ok(CliCommand::ConfigPaths { json: json_out }),
+        "init" => Ok(CliCommand::ConfigInit { json: json_out }),
+        "validate" => Ok(CliCommand::ConfigValidate { json: json_out }),
+        other => Err(format!(
+            "Unknown `config` subcommand '{other}': expected `paths`, `init`, or `validate`"
+        )),
     }
 }
 
@@ -1697,10 +1817,34 @@ fn execute_cli_command(cmd: CliCommand) -> i32 {
             print!("{}", help_text());
             0
         }
-        CliCommand::Version => {
-            println!("tyhub {}", env!("CARGO_PKG_VERSION"));
+        CliCommand::Version { json } => {
+            let ver = env!("CARGO_PKG_VERSION");
+            if json {
+                let method = detect_install_method(TachyonApp::Hub);
+                print_pretty_json(&json!({
+                    "cli": "tyhub",
+                    "app": "TachyonHub",
+                    "version": ver,
+                    "install_method": method,
+                    "config_dir": config_dir(),
+                    "services_dir": services_dropin_dir(),
+                    "providers_dir": providers_dir(),
+                    "policies_dir": policies_dropin_dir(),
+                }));
+            } else {
+                println!("tyhub {ver}");
+            }
             0
         }
+        CliCommand::Update {
+            check_only,
+            apps,
+            open_page,
+            json,
+        } => execute_update_cli(check_only, &apps, open_page, json),
+        CliCommand::ConfigPaths { json } => execute_config_paths_cli(json),
+        CliCommand::ConfigInit { json } => execute_config_init_cli(json),
+        CliCommand::ConfigValidate { json } => execute_config_validate_cli(json),
         CliCommand::McpStdio { profile } => run_mcp_stdio_server(profile.as_deref()),
         CliCommand::Status { json } => match send_ipc_request("ping", json!({})) {
             Ok(val) => {
@@ -3399,6 +3543,414 @@ fn execute_gateway_policy_check_cli(
     code
 }
 
+fn execute_update_cli(
+    check_only: bool,
+    apps: &[TachyonApp],
+    open_page: bool,
+    json_out: bool,
+) -> i32 {
+    let primary = apps.first().copied().unwrap_or(TachyonApp::Hub);
+    let current_ver = env!("CARGO_PKG_VERSION");
+
+    if check_only {
+        let mut results = Vec::new();
+        let mut had_error = false;
+        for &app in apps {
+            match check_for_update_explicit(app, current_ver, true) {
+                Ok(res) => {
+                    if open_page {
+                        let _ = open_validated_release_page(&res.release_url);
+                    }
+                    results.push(json!({ "ok": true, "result": res }));
+                }
+                Err(err) => {
+                    had_error = true;
+                    results.push(json!({
+                        "ok": false,
+                        "app": app.display_name(),
+                        "error": err,
+                    }));
+                }
+            }
+        }
+        if json_out {
+            if results.len() == 1 {
+                print_pretty_json(&results[0]);
+            } else {
+                print_pretty_json(&json!({ "checks": results }));
+            }
+        } else {
+            for item in &results {
+                if item.get("ok").and_then(Value::as_bool) == Some(true) {
+                    if let Some(res) = item.get("result") {
+                        let app_name = res.get("app").and_then(Value::as_str).unwrap_or("Tachyon");
+                        let cur = res.get("current_version").and_then(Value::as_str).unwrap_or(current_ver);
+                        let latest = res.get("latest_version").and_then(Value::as_str);
+                        let status = res.get("status").and_then(Value::as_str).unwrap_or("unknown");
+                        let cmd = res.get("upgrade_command").and_then(Value::as_str).unwrap_or("");
+                        let url = res.get("release_url").and_then(Value::as_str).unwrap_or("");
+                        match status {
+                            "update_available" => {
+                                println!("{app_name}: update available v{cur} -> v{}", latest.unwrap_or("?"));
+                                println!("  Upgrade: {cmd}");
+                                println!("  Release: {url}");
+                            }
+                            "up_to_date" => {
+                                println!("{app_name}: up to date (v{cur})");
+                            }
+                            "no_release_published" => {
+                                println!("{app_name}: running v{cur} (no GitHub Release published yet)");
+                                println!("  Releases: {url}");
+                            }
+                            _ => {
+                                println!("{app_name}: v{cur} ({status})");
+                            }
+                        }
+                    }
+                } else {
+                    let app_name = item.get("app").and_then(Value::as_str).unwrap_or("Tachyon");
+                    let err = item.get("error").and_then(Value::as_str).unwrap_or("unknown error");
+                    eprintln!("{app_name}: update check failed: {err}");
+                }
+            }
+        }
+        return if had_error { 1 } else { 0 };
+    }
+
+    // Active upgrade mode: check first, then run Homebrew upgrade for Homebrew-managed casks.
+    let check = match check_for_update_explicit(primary, current_ver, true) {
+        Ok(res) => res,
+        Err(err) => {
+            if json_out {
+                print_pretty_json(&json!({ "ok": false, "error": err }));
+            } else {
+                eprintln!("Update check failed: {err}");
+            }
+            return 1;
+        }
+    };
+
+    if open_page {
+        let _ = open_validated_release_page(&check.release_url);
+    }
+
+    let brew_targets: Vec<TachyonApp> = if apps.len() == TachyonApp::ALL.len() {
+        let installed = installed_homebrew_apps();
+        if installed.is_empty() {
+            Vec::new()
+        } else {
+            installed
+        }
+    } else {
+        apps.iter()
+            .copied()
+            .filter(|&a| matches!(detect_install_method(a), InstallMethod::HomebrewCask { .. }))
+            .collect()
+    };
+
+    if !brew_targets.is_empty() {
+        match run_homebrew_upgrade(&brew_targets) {
+            Ok(out) => {
+                if json_out {
+                    print_pretty_json(&json!({
+                        "ok": true,
+                        "upgraded_via": "homebrew",
+                        "apps": brew_targets.iter().map(|a| a.slug()).collect::<Vec<_>>(),
+                        "check": check,
+                        "output": out,
+                    }));
+                } else {
+                    println!("{out}");
+                    println!("Restart updated Tachyon app(s) to apply the new version.");
+                }
+                0
+            }
+            Err(err) => {
+                if json_out {
+                    print_pretty_json(&json!({ "ok": false, "error": err, "check": check }));
+                } else {
+                    eprintln!("Homebrew upgrade failed: {err}");
+                }
+                1
+            }
+        }
+    } else {
+        if json_out {
+            print_pretty_json(&json!({
+                "ok": true,
+                "upgraded_via": "manual",
+                "check": check,
+                "note": "App was not installed via Homebrew Cask; use Homebrew tap or rebuild from source.",
+            }));
+        } else {
+            match check.status {
+                UpdateStatus::UpdateAvailable => {
+                    println!(
+                        "Update available for {}: v{} -> v{}",
+                        check.app,
+                        check.current_version,
+                        check.latest_version.as_deref().unwrap_or("?")
+                    );
+                }
+                UpdateStatus::UpToDate => {
+                    println!("{} v{} is up to date.", check.app, check.current_version);
+                }
+                UpdateStatus::NoReleasePublished => {
+                    println!(
+                        "{} v{} — no GitHub Release published yet.",
+                        check.app, check.current_version
+                    );
+                }
+            }
+            println!("Install method: {}", check.install_method.label_en());
+            println!("To install/manage via Homebrew:\n  brew tap takyone/tap && {}", check.upgrade_command);
+            println!("Releases: {}", check.release_url);
+        }
+        0
+    }
+}
+
+fn execute_config_paths_cli(json_out: bool) -> i32 {
+    let paths_json = json!({
+        "suite_language": tachyon_i18n::shared_language_config_path(),
+        "hub_config_dir": config_dir(),
+        "config_file": config_path(),
+        "jobs_file": jobs_store_path(),
+        "services_dropin_dir": services_dropin_dir(),
+        "providers_dir": providers_dir(),
+        "gateway_policy_file": gateway_policy::gateway_policy_path(),
+        "policies_dropin_dir": policies_dropin_dir(),
+        "ipc_socket": default_ipc_socket_path(),
+    });
+    if json_out {
+        print_pretty_json(&paths_json);
+    } else {
+        println!("Tachyon Suite Declarative Config Paths:");
+        println!("  Language      : {}", tachyon_i18n::shared_language_config_path().display());
+        println!("  Hub Config    : {}", config_path().display());
+        println!("  Jobs Store    : {}", jobs_store_path().display());
+        println!("  Services (d/) : {}", services_dropin_dir().display());
+        println!("  Providers     : {}", providers_dir().display());
+        println!("  Gateway ACL   : {}", gateway_policy::gateway_policy_path().display());
+        println!("  Policies (d/) : {}", policies_dropin_dir().display());
+        println!("  IPC Socket    : {}", default_ipc_socket_path().display());
+    }
+    0
+}
+
+fn execute_config_init_cli(json_out: bool) -> i32 {
+    let dirs = [
+        config_dir(),
+        services_dropin_dir(),
+        providers_dir(),
+        policies_dropin_dir(),
+    ];
+    for dir in &dirs {
+        if let Err(err) = ensure_private_dir(dir) {
+            if json_out {
+                print_pretty_json(&json!({ "ok": false, "error": err }));
+            } else {
+                eprintln!("Failed to initialize {}: {err}", dir.display());
+            }
+            return 1;
+        }
+    }
+
+    let gw_schema_path = config_dir().join(GATEWAY_POLICY_SCHEMA_FILENAME);
+    let gw_schema = serde_json::to_string_pretty(&gateway_policy::gateway_policy_json_schema())
+        .unwrap_or_default();
+    let _ = write_private_file_atomic(&gw_schema_path, format!("{gw_schema}\n").as_bytes());
+
+    let svc_schema_path = config_dir().join("service.schema.json");
+    let svc_schema = include_str!("../../../schemas/service.schema.json");
+    let _ = write_private_file_atomic(&svc_schema_path, svc_schema.as_bytes());
+
+    let prov_schema_path = config_dir().join("provider.schema.json");
+    let prov_schema = include_str!("../../../schemas/provider.schema.json");
+    let _ = write_private_file_atomic(&prov_schema_path, prov_schema.as_bytes());
+
+    if json_out {
+        print_pretty_json(&json!({
+            "ok": true,
+            "directories": dirs,
+            "schemas": [gw_schema_path, svc_schema_path, prov_schema_path],
+        }));
+    } else {
+        println!("✓ Initialized 0700 TachyonHub declarative config directories:");
+        for d in &dirs {
+            println!("  - {}", d.display());
+        }
+        println!("✓ Wrote local JSON Schemas:");
+        println!("  - {}", svc_schema_path.display());
+        println!("  - {}", prov_schema_path.display());
+        println!("  - {}", gw_schema_path.display());
+    }
+    0
+}
+
+fn execute_config_validate_cli(json_out: bool) -> i32 {
+    let mut errors: Vec<String> = Vec::new();
+    let mut checks: Vec<Value> = Vec::new();
+
+    // 1. config.json
+    let cfg_file = config_path();
+    if cfg_file.exists() {
+        match fs::read_to_string(&cfg_file)
+            .map_err(|e| e.to_string())
+            .and_then(|s| serde_json::from_str::<FeatherHubConfig>(&s).map_err(|e| e.to_string()))
+        {
+            Ok(_) => checks.push(json!({ "target": cfg_file, "ok": true })),
+            Err(e) => {
+                errors.push(format!("{}: {e}", cfg_file.display()));
+                checks.push(json!({ "target": cfg_file, "ok": false, "error": e }));
+            }
+        }
+    }
+
+    // 2. jobs.json
+    let jobs_file = jobs_store_path();
+    if jobs_file.exists() {
+        match fs::read_to_string(&jobs_file) {
+            Ok(s) => {
+                if serde_json::from_str::<Value>(&s).is_ok() {
+                    let count = jobs::load_declarative_jobs_from(&jobs_file).len();
+                    checks.push(json!({ "target": jobs_file, "ok": true, "services": count }));
+                } else {
+                    let msg = "invalid JSON syntax".to_string();
+                    errors.push(format!("{}: {msg}", jobs_file.display()));
+                    checks.push(json!({ "target": jobs_file, "ok": false, "error": msg }));
+                }
+            }
+            Err(e) => {
+                errors.push(format!("{}: {e}", jobs_file.display()));
+                checks.push(json!({ "target": jobs_file, "ok": false, "error": e.to_string() }));
+            }
+        }
+    }
+
+    // 3. services.d/*.json
+    let svc_dir = services_dropin_dir();
+    let svc_report = jobs::load_services_dropin_dir(&svc_dir);
+    for err in &svc_report.errors {
+        errors.push(err.clone());
+    }
+    checks.push(json!({
+        "target": svc_dir,
+        "ok": svc_report.errors.is_empty(),
+        "files_loaded": svc_report.files_loaded,
+        "services": svc_report.jobs.len(),
+        "errors": svc_report.errors,
+    }));
+
+    // 4. providers/*.json
+    let prov_dir = providers_dir();
+    let mut prov_files = 0usize;
+    let mut prov_errors: Vec<String> = Vec::new();
+    if let Ok(entries) = fs::read_dir(&prov_dir) {
+        let mut paths: Vec<PathBuf> = entries
+            .filter_map(|e| e.ok().map(|ent| ent.path()))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| !n.starts_with('.') && n.ends_with(".json"))
+            })
+            .collect();
+        paths.sort();
+        for p in paths {
+            match fs::read_to_string(&p)
+                .map_err(|e| e.to_string())
+                .and_then(|raw| serde_json::from_str::<Value>(&raw).map_err(|e| e.to_string()))
+            {
+                Ok(v) => {
+                    let has_provider_obj = v
+                        .get("provider")
+                        .and_then(Value::as_object)
+                        .is_some_and(|obj| {
+                            obj.get("id")
+                                .and_then(Value::as_str)
+                                .is_some_and(|s| !s.trim().is_empty())
+                                && obj
+                                    .get("name")
+                                    .and_then(Value::as_str)
+                                    .is_some_and(|s| !s.trim().is_empty())
+                        });
+                    let has_items = v.get("items").and_then(Value::as_array).is_some();
+                    if has_provider_obj && has_items {
+                        prov_files += 1;
+                    } else {
+                        let msg = format!(
+                            "{}: expected `provider` object ({{id, name}}) and `items` array",
+                            p.display()
+                        );
+                        prov_errors.push(msg.clone());
+                        errors.push(msg);
+                    }
+                }
+                Err(e) => {
+                    let msg = format!("{}: {e}", p.display());
+                    prov_errors.push(msg.clone());
+                    errors.push(msg);
+                }
+            }
+        }
+    }
+    checks.push(json!({
+        "target": prov_dir,
+        "ok": prov_errors.is_empty(),
+        "files_loaded": prov_files,
+        "errors": prov_errors,
+    }));
+
+    // 5. gateway-policy.json + policies.d/*.json
+    let gw_file = gateway_policy::gateway_policy_path();
+    if gw_file.exists() {
+        if let Ok(raw) = fs::read_to_string(&gw_file) {
+            let rep = gateway_policy::parse_and_validate_policy_text(&raw, &[]);
+            if !rep.valid {
+                for d in rep.diagnostics.iter().filter(|d| d.severity == DiagnosticSeverity::Error) {
+                    errors.push(format!("{}: {} ({})", gw_file.display(), d.message, d.path));
+                }
+            }
+            checks.push(json!({ "target": gw_file, "ok": rep.valid }));
+        }
+    }
+    let pol_dir = policies_dropin_dir();
+    let pol_report = gateway_policy::load_policies_dropin_dir(&pol_dir);
+    for err in &pol_report.errors {
+        errors.push(err.clone());
+    }
+    checks.push(json!({
+        "target": pol_dir,
+        "ok": pol_report.errors.is_empty(),
+        "files_loaded": pol_report.documents.len(),
+        "errors": pol_report.errors,
+    }));
+
+    let valid = errors.is_empty();
+    if json_out {
+        print_pretty_json(&json!({
+            "valid": valid,
+            "checks": checks,
+            "errors": errors,
+        }));
+    } else if valid {
+        println!("✓ All TachyonHub declarative configuration files are valid.");
+        println!(
+            "  services.d: {} file(s) ({} service(s)) | providers: {} file(s) | policies.d: {} file(s)",
+            svc_report.files_loaded,
+            svc_report.jobs.len(),
+            prov_files,
+            pol_report.documents.len()
+        );
+    } else {
+        eprintln!("✗ Found {} configuration error(s):", errors.len());
+        for err in &errors {
+            eprintln!("  - {err}");
+        }
+    }
+    if valid { 0 } else { 1 }
+}
+
 fn help_text() -> String {
     format!(
         "\
@@ -3408,6 +3960,15 @@ USAGE:
   tyhub                                         Launch GUI menu bar app
   tyhub status [--json]                         Check running TachyonHub IPC daemon
   tyhub ping [--json]                           Alias for status
+  tyhub version [--json]                        Show installed version & install method
+  tyhub update [OPTIONS]                        Explicit opt-in update check or Homebrew upgrade
+      --check                                  Check GitHub Releases only (no install/upgrade)
+      --app <hub|notch|bar|mixer|all>          Target app(s) (default: hub)
+      --open                                   Open GitHub Release page in browser
+      --json                                   Print JSON output
+  tyhub config paths [--json]                   Show canonical config & drop-in directory paths
+  tyhub config init [--json]                    Create 0700 drop-in dirs (services.d, providers, policies.d) & schemas
+  tyhub config validate [--json]                Validate config.json, jobs.json, services.d/, providers/, policies.d/
   tyhub overview [--json]                       Compact Mac snapshot (disk, CPU/RAM, activity)
   tyhub --help                                  Show this help message
 
@@ -9077,5 +9638,48 @@ mod tests {
         assert!(rendered_status.contains("proto 2024-11-05"), "status={rendered_status}");
         assert!(rendered_status.contains("polyfills: tasks, structured, icons"), "status={rendered_status}");
         assert!(rendered_status.contains("[virtual]"), "status={rendered_status}");
+    }
+
+    #[test]
+    fn parses_version_update_and_config_subcommands() {
+        let mk = |arr: &[&str]| arr.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            parse_cli_command(&mk(&["tyhub", "version", "--json"])).unwrap().unwrap(),
+            CliCommand::Version { json: true }
+        );
+        assert_eq!(
+            parse_cli_command(&mk(&["tyhub", "update", "--check", "--app", "bar,hub", "--json"]))
+                .unwrap()
+                .unwrap(),
+            CliCommand::Update {
+                check_only: true,
+                apps: vec![TachyonApp::Bar, TachyonApp::Hub],
+                open_page: false,
+                json: true,
+            }
+        );
+        assert_eq!(
+            parse_cli_command(&mk(&["tyhub", "update", "--all"]))
+                .unwrap()
+                .unwrap(),
+            CliCommand::Update {
+                check_only: false,
+                apps: TachyonApp::ALL.to_vec(),
+                open_page: false,
+                json: false,
+            }
+        );
+        assert_eq!(
+            parse_cli_command(&mk(&["tyhub", "config", "paths", "--json"])).unwrap().unwrap(),
+            CliCommand::ConfigPaths { json: true }
+        );
+        assert_eq!(
+            parse_cli_command(&mk(&["tyhub", "config", "init"])).unwrap().unwrap(),
+            CliCommand::ConfigInit { json: false }
+        );
+        assert_eq!(
+            parse_cli_command(&mk(&["tyhub", "config", "validate", "--json"])).unwrap().unwrap(),
+            CliCommand::ConfigValidate { json: true }
+        );
     }
 }

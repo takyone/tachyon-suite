@@ -6,13 +6,13 @@ define_messages! {
         // Status bar tooltip
         StatusTooltip => (
             "TachyonBar: Click to toggle floating bar (Right-click for menu)",
-            "TachyonBar: クリックでフローティングバー切替（右クリックでメニュー）"
+            "TachyonBar: クリックでフローティングバーを表示・非表示（右クリックでメニュー）"
         ),
 
         // Context menu items
         MenuSelectApps => ("Select Apps to Hide…", "隠すアプリを選択…"),
         MenuHideAll => ("Hide All Menu Bar Apps", "メニューバーのアプリをすべて隠す"),
-        MenuShowAll => ("Show All Hidden Apps", "非表示アプリをすべて表示"),
+        MenuShowAll => ("Show All Hidden Apps", "非表示のアプリをすべて表示"),
         MenuAutoHideNew => (
             "Auto-Hide New Menu Bar Apps",
             "新しいメニューバーアプリを自動で隠す"
@@ -24,11 +24,11 @@ define_messages! {
         AutoClose30s => ("After 30 seconds", "30秒後"),
         PermPlistGranted => (
             "✓ Menu Bar App List (controlcenter.plist) — Granted",
-            "✓ メニューバー一覧 (controlcenter.plist) — 許可済み"
+            "✓ メニューバーアプリ一覧（controlcenter.plist）— 許可済み"
         ),
         PermPlistNeeded => (
             "⚠ 1. Menu Bar App List — Select plist…",
-            "⚠ 1. メニューバー一覧 — plist を選択…"
+            "⚠ 1. メニューバーアプリ一覧 — plist を選択…"
         ),
         PermAxGranted => (
             "✓ Accessibility (Drag / Hidden Click) — Granted",
@@ -40,14 +40,14 @@ define_messages! {
         ),
         DragHint => (
             "⌘/⌥+drag down to hide • Drag up to show",
-            "⌘/⌥+下ドラッグで隠す • 上ドラッグで戻す"
+            "⌘/⌥+下にドラッグで隠す · 上にドラッグで戻す"
         ),
         QuitApp => ("Quit TachyonBar", "TachyonBar を終了"),
 
         // Floating bar & setup banners
         BannerGrantPlist => (
             "1. Grant Menu Bar App List Access (select plist)  →",
-            "1. メニューバー一覧へのアクセスを許可（plist を選択） →"
+            "1. メニューバーアプリ一覧へのアクセスを許可（plist を選択） →"
         ),
         BannerGrantAx => (
             "2. Grant Accessibility (for ⌘/⌥+drag from menu bar)  →",
@@ -65,7 +65,7 @@ define_messages! {
         GearTooltip => ("Hide All / Select Apps / Settings", "すべて隠す / アプリ選択 / 設定"),
         TileTooltipAction => (
             "Click to open • Drag up to menu bar to show",
-            "クリックで開く • メニューバーへ上ドラッグで戻す"
+            "クリックで開く · メニューバーへ上にドラッグで戻す"
         ),
 
         // Bulk app picker
@@ -85,7 +85,7 @@ define_messages! {
         ),
         OpenPanelMessage => (
             "Select “group.com.apple.controlcenter.plist” to let TachyonBar hide apps natively (the same switch as System Settings > Menu Bar).",
-            "TachyonBar がネイティブにアイコンを隠すため、“group.com.apple.controlcenter.plist” を選択してください（システム設定 > メニューバーと同じ設定です）。"
+            "TachyonBar でメニューバーのアイコンを隠せるようにするため、“group.com.apple.controlcenter.plist” を選択してください（システム設定 > メニューバーと同じ設定項目です）。"
         ),
         OpenPanelPrompt => ("Grant Access", "アクセスを許可"),
     }

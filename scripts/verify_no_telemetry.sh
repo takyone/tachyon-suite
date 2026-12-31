@@ -218,12 +218,12 @@ fi
 # 5. curl invocation confinement audit
 # ---------------------------------------------------------------------------
 CURL_HITS="$(grep -rn 'curl' "${SRC_DIRS[@]}" || true)"
-UNEXPECTED_CURL="$(printf '%s\n' "$CURL_HITS" | grep -vE '^$|apps/tachyon-hub/src/fuzzy\.rs:|apps/tachyon-notch/src/media\.rs:' || true)"
+UNEXPECTED_CURL="$(printf '%s\n' "$CURL_HITS" | grep -vE '^$|apps/tachyon-hub/src/fuzzy\.rs:|apps/tachyon-notch/src/media\.rs:|crates/tachyon-core/src/updater\.rs:' || true)"
 if [[ -n "$UNEXPECTED_CURL" ]]; then
-  fail "Unexpected curl reference outside fuzzy.rs / media.rs:"
+  fail "Unexpected curl reference outside fuzzy.rs / media.rs / updater.rs:"
   printf '%s\n' "$UNEXPECTED_CURL" >&2
 else
-  pass "curl invocations confined strictly to apps/tachyon-hub/src/fuzzy.rs and apps/tachyon-notch/src/media.rs"
+  pass "curl invocations confined strictly to fuzzy.rs, media.rs, and opt-in updater.rs"
 fi
 
 FUZZY_RS="$REPO_ROOT/apps/tachyon-hub/src/fuzzy.rs"
@@ -253,6 +253,21 @@ if [[ -f "$MEDIA_RS" ]]; then
   else
     pass "apps/tachyon-notch/src/media.rs has exactly 1 bounded /usr/bin/curl helper site"
   fi
+fi
+
+UPDATER_RS="$REPO_ROOT/crates/tachyon-core/src/updater.rs"
+if [[ -f "$UPDATER_RS" ]] \
+  && grep -q 'is_update_check_permitted' "$UPDATER_RS" \
+  && grep -q 'validate_release_api_url' "$UPDATER_RS" \
+  && grep -q 'GITHUB_RELEASES_API_URL' "$UPDATER_RS"; then
+  UPDATER_CURL_COUNT="$(grep -c 'Command::new("/usr/bin/curl")' "$UPDATER_RS" || true)"
+  if [[ "$UPDATER_CURL_COUNT" -ne 1 ]]; then
+    fail "Expected exactly 1 /usr/bin/curl invocation site in crates/tachyon-core/src/updater.rs (found $UPDATER_CURL_COUNT)"
+  else
+    pass "crates/tachyon-core/src/updater.rs confines explicit update check to 1 pinned GitHub Releases /usr/bin/curl site"
+  fi
+else
+  fail "crates/tachyon-core/src/updater.rs is missing explicit-trigger or pinned URL guards"
 fi
 
 # ---------------------------------------------------------------------------

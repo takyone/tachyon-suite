@@ -5,7 +5,7 @@ cask "tachyon-mixer" do
   url "https://github.com/takyone/tachyon-suite/releases/download/v#{version}/TachyonMixer-#{version}-arm64.zip"
   name "TachyonMixer"
   desc "Master and per-app macOS volume mixer powered by Apple's Core Audio Process Tap API"
-  homepage "https://github.com/takyone/tachyon-suite"
+  homepage "https://github.com/takyone/tachyon-suite/tree/main/apps/tachyon-mixer"
 
   depends_on macos: :sonoma
   depends_on arch: :arm64

@@ -1,5 +1,6 @@
 /target
 /dist
+/tools/ja-lint/node_modules
 .DS_Store
 *.swp
 *.log

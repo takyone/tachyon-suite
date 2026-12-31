@@ -325,6 +325,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation",
  "objc2-quartz-core",
+ "tachyon-core",
  "tachyon-i18n",
 ]
 

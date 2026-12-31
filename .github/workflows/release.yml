@@ -4,10 +4,14 @@ on:
   push:
     tags:
       - 'v*'
+      - 'hub-v*'
+      - 'notch-v*'
+      - 'bar-v*'
+      - 'mixer-v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build and publish (e.g. v0.1.0)"
+        description: "Release tag (e.g. hub-v0.1.0, bar-v0.1.1, or suite v0.1.0)"
         required: true
         type: string
 
@@ -85,6 +89,8 @@ jobs:
     runs-on: macos-15
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
+      target_app: ${{ steps.meta.outputs.target_app }}
+      tag_prefix: ${{ steps.meta.outputs.tag_prefix }}
       version: ${{ steps.meta.outputs.version }}
       sha_hub: ${{ steps.checksums.outputs.sha_hub }}
       sha_notch: ${{ steps.checksums.outputs.sha_notch }}
@@ -93,17 +99,51 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Resolve release tag & version
+      - name: Resolve release tag, target app & version
         id: meta
         run: |
           TAG="${{ inputs.tag || github.ref_name }}"
-          if [[ "$TAG" != v* ]]; then
-            echo "Release tag must start with 'v' (got: $TAG)" >&2
-            exit 1
-          fi
-          VERSION="${TAG#v}"
+          case "$TAG" in
+            hub-v*)
+              TARGET_APP="hub"
+              TAG_PREFIX="hub-v"
+              VERSION="${TAG#hub-v}"
+              APP_LIST="TachyonHub"
+              ;;
+            notch-v*)
+              TARGET_APP="notch"
+              TAG_PREFIX="notch-v"
+              VERSION="${TAG#notch-v}"
+              APP_LIST="TachyonNotch"
+              ;;
+            bar-v*)
+              TARGET_APP="bar"
+              TAG_PREFIX="bar-v"
+              VERSION="${TAG#bar-v}"
+              APP_LIST="TachyonBar"
+              ;;
+            mixer-v*)
+              TARGET_APP="mixer"
+              TAG_PREFIX="mixer-v"
+              VERSION="${TAG#mixer-v}"
+              APP_LIST="TachyonMixer"
+              ;;
+            v*)
+              TARGET_APP="all"
+              TAG_PREFIX="v"
+              VERSION="${TAG#v}"
+              APP_LIST="TachyonHub TachyonNotch TachyonBar TachyonMixer"
+              ;;
+            *)
+              echo "Unsupported release tag '$TAG' (expected v*, hub-v*, notch-v*, bar-v*, or mixer-v*)" >&2
+              exit 1
+              ;;
+          esac
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "target_app=$TARGET_APP" >> "$GITHUB_OUTPUT"
+          echo "tag_prefix=$TAG_PREFIX" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "app_list=$APP_LIST" >> "$GITHUB_OUTPUT"
 
       - name: Verify Apple signing & notarization secrets
         env:
@@ -135,10 +175,23 @@ jobs:
       - name: Build release binaries (aarch64-apple-darwin)
         env:
           RUSTFLAGS: "-D warnings"
-        run: cargo build --workspace --release --locked --target aarch64-apple-darwin
+          TARGET_APP: ${{ steps.meta.outputs.target_app }}
+        run: |
+          if [[ "$TARGET_APP" == "all" ]]; then
+            cargo build --workspace --release --locked --target aarch64-apple-darwin
+          else
+            cargo build -p "tachyon-${TARGET_APP}" --release --locked --target aarch64-apple-darwin
+          fi
 
       - name: Verify zero-telemetry & Mach-O linkage
-        run: ./scripts/verify_no_telemetry.sh --workspace --require-binary --target-dir=target/aarch64-apple-darwin/release
+        env:
+          TARGET_APP: ${{ steps.meta.outputs.target_app }}
+        run: |
+          if [[ "$TARGET_APP" == "all" ]]; then
+            ./scripts/verify_no_telemetry.sh --workspace --require-binary --target-dir=target/aarch64-apple-darwin/release
+          else
+            ./scripts/verify_no_telemetry.sh --workspace --target-dir=target/aarch64-apple-darwin/release
+          fi
 
       - name: Configure temporary signing keychain & App Store Connect key
         env:
@@ -167,11 +220,11 @@ jobs:
           fi
           chmod 600 "$KEY_FILE"
 
-      - name: Bundle & Hardened-Runtime sign all 4 apps
+      - name: Bundle & Hardened-Runtime sign target app(s)
         env:
           SIGN_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
-          ./scripts/bundle.sh all --release-ci --no-build \
+          ./scripts/bundle.sh "${{ steps.meta.outputs.target_app }}" --release-ci --no-build \
             --version "${{ steps.meta.outputs.version }}" \
             --target aarch64-apple-darwin
 
@@ -180,9 +233,10 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
           VERSION: ${{ steps.meta.outputs.version }}
+          APP_LIST: ${{ steps.meta.outputs.app_list }}
         run: |
           KEY_FILE="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY_ID}.p8"
-          for APP_NAME in TachyonHub TachyonNotch TachyonBar TachyonMixer; do
+          for APP_NAME in $APP_LIST; do
             echo "==> Submitting ${APP_NAME}.app for Apple notarization..."
             SUBMIT_ZIP="dist/${APP_NAME}-submit.zip"
             FINAL_ZIP="dist/${APP_NAME}-${VERSION}-arm64.zip"
@@ -227,22 +281,22 @@ jobs:
         id: checksums
         env:
           VERSION: ${{ steps.meta.outputs.version }}
+          APP_LIST: ${{ steps.meta.outputs.app_list }}
         run: |
           (
             cd dist
-            shasum -a 256 \
-              "TachyonHub-${VERSION}-arm64.zip" \
-              "TachyonNotch-${VERSION}-arm64.zip" \
-              "TachyonBar-${VERSION}-arm64.zip" \
-              "TachyonMixer-${VERSION}-arm64.zip" \
-              > SHA256SUMS.txt
+            ZIPS=()
+            for APP_NAME in $APP_LIST; do
+              ZIPS+=("${APP_NAME}-${VERSION}-arm64.zip")
+            done
+            shasum -a 256 "${ZIPS[@]}" > SHA256SUMS.txt
           )
           cat dist/SHA256SUMS.txt
 
-          SHA_HUB="$(awk '/TachyonHub-/{print $1}' dist/SHA256SUMS.txt)"
-          SHA_NOTCH="$(awk '/TachyonNotch-/{print $1}' dist/SHA256SUMS.txt)"
-          SHA_BAR="$(awk '/TachyonBar-/{print $1}' dist/SHA256SUMS.txt)"
-          SHA_MIXER="$(awk '/TachyonMixer-/{print $1}' dist/SHA256SUMS.txt)"
+          SHA_HUB="$(awk '/TachyonHub-/{print $1}' dist/SHA256SUMS.txt || true)"
+          SHA_NOTCH="$(awk '/TachyonNotch-/{print $1}' dist/SHA256SUMS.txt || true)"
+          SHA_BAR="$(awk '/TachyonBar-/{print $1}' dist/SHA256SUMS.txt || true)"
+          SHA_MIXER="$(awk '/TachyonMixer-/{print $1}' dist/SHA256SUMS.txt || true)"
 
           echo "sha_hub=${SHA_HUB}" >> "$GITHUB_OUTPUT"
           echo "sha_notch=${SHA_NOTCH}" >> "$GITHUB_OUTPUT"
@@ -254,14 +308,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
           VERSION: ${{ steps.meta.outputs.version }}
+          APP_LIST: ${{ steps.meta.outputs.app_list }}
         run: |
-          ASSETS=(
-            "dist/TachyonHub-${VERSION}-arm64.zip"
-            "dist/TachyonNotch-${VERSION}-arm64.zip"
-            "dist/TachyonBar-${VERSION}-arm64.zip"
-            "dist/TachyonMixer-${VERSION}-arm64.zip"
-            "dist/SHA256SUMS.txt"
-          )
+          ASSETS=()
+          for APP_NAME in $APP_LIST; do
+            ASSETS+=("dist/${APP_NAME}-${VERSION}-arm64.zip")
+          done
+          ASSETS+=("dist/SHA256SUMS.txt")
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${ASSETS[@]}" --clobber
           else
@@ -307,35 +360,43 @@ jobs:
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: tap
 
-      - name: Sync & update Casks with release version and SHA-256 checksums
+      - name: Sync & update affected Cask(s) with release tag, version & SHA-256
         if: steps.tap-auth.outputs.enabled == 'true'
         env:
           VERSION: ${{ needs.build-notarize-release.outputs.version }}
+          TAG_PREFIX: ${{ needs.build-notarize-release.outputs.tag_prefix }}
           SHA_HUB: ${{ needs.build-notarize-release.outputs.sha_hub }}
           SHA_NOTCH: ${{ needs.build-notarize-release.outputs.sha_notch }}
           SHA_BAR: ${{ needs.build-notarize-release.outputs.sha_bar }}
           SHA_MIXER: ${{ needs.build-notarize-release.outputs.sha_mixer }}
         run: |
           mkdir -p tap/Casks
-          cp suite/homebrew/Casks/tachyon-*.rb tap/Casks/
 
           update_cask() {
-            local file="$1"
+            local slug="$1"
             local sha="$2"
-            python3 - "$file" "$VERSION" "$sha" <<'PY'
+            [[ -n "$sha" ]] || return 0
+            cp "suite/homebrew/Casks/${slug}.rb" "tap/Casks/${slug}.rb"
+            python3 - "tap/Casks/${slug}.rb" "$VERSION" "$TAG_PREFIX" "$sha" <<'PY'
           import re, sys
-          path, version, sha = sys.argv[1], sys.argv[2], sys.argv[3]
+          path, version, prefix, sha = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
           text = open(path, "r", encoding="utf-8").read()
           text = re.sub(r'version\s+"[^"]+"', f'version "{version}"', text, count=1)
           text = re.sub(r'sha256\s+(?::no_check|"[^"]+")', f'sha256 "{sha}"', text, count=1)
+          text = re.sub(
+              r'releases/download/(?:(?:hub|notch|bar|mixer)-)?v#\{version\}/',
+              f'releases/download/{prefix}#{{version}}/',
+              text,
+              count=1,
+          )
           open(path, "w", encoding="utf-8").write(text)
           PY
           }
 
-          update_cask tap/Casks/tachyon-hub.rb "$SHA_HUB"
-          update_cask tap/Casks/tachyon-notch.rb "$SHA_NOTCH"
-          update_cask tap/Casks/tachyon-bar.rb "$SHA_BAR"
-          update_cask tap/Casks/tachyon-mixer.rb "$SHA_MIXER"
+          update_cask tachyon-hub "$SHA_HUB"
+          update_cask tachyon-notch "$SHA_NOTCH"
+          update_cask tachyon-bar "$SHA_BAR"
+          update_cask tachyon-mixer "$SHA_MIXER"
 
           ruby -c tap/Casks/tachyon-*.rb
 
@@ -351,6 +412,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "Casks are already up to date for ${TAG}."
           else
-            git commit -m "Update Tachyon Suite casks to ${TAG}"
+            git commit -m "Update Tachyon Suite cask(s) for ${TAG}"
             git push origin HEAD
           fi

@@ -1,0 +1,54 @@
+{
+  "filters": {
+    "comments": true,
+    "allowlist": {
+      "allow": [
+        "/`[^`]+`/",
+        "/https?:\\/\\/\\S+/"
+      ]
+    }
+  },
+  "rules": {
+    "preset-ja-technical-writing": {
+      "sentence-length": {
+        "max": 120,
+        "skipPatterns": [
+          "/https?:\\/\\/\\S+/",
+          "/\\[[^\\]]+\\]\\([^)]+\\)/"
+        ]
+      },
+      "max-ten": {
+        "max": 4
+      },
+      "no-exclamation-question-mark": false,
+      "no-mix-dearu-desumasu": {
+        "preferInHeader": "",
+        "preferInBody": "ですます",
+        "preferInList": "",
+        "strict": false
+      },
+      "ja-no-mixed-period": {
+        "allowPeriodMarks": ["：", ":", "…", "）", ")"],
+        "allowEmojiAtEnd": true
+      },
+      "ja-no-weak-phrase": false,
+      "no-doubled-joshi": {
+        "min_interval": 1,
+        "strict": false,
+        "allow": ["も", "や", "か", "と", "の"]
+      }
+    },
+    "@textlint-ja/preset-ai-writing": {
+      "no-ai-list-formatting": false,
+      "no-ai-emphasis-patterns": true,
+      "no-ai-hype-expressions": true,
+      "no-ai-colon-continuation": false,
+      "ai-writing-list-item-bold": false
+    },
+    "prh": {
+      "rulePaths": [
+        "./prh.yml"
+      ]
+    }
+  }
+}

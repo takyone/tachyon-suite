@@ -31,6 +31,16 @@ impl TachyonApp {
         }
     }
 
+    /// Short per-app release tag prefix (`"hub"`, `"notch"`, `"bar"`, `"mixer"`).
+    pub const fn short_name(self) -> &'static str {
+        match self {
+            Self::Hub => "hub",
+            Self::Notch => "notch",
+            Self::Bar => "bar",
+            Self::Mixer => "mixer",
+        }
+    }
+
     /// Human-facing app bundle / Application Support directory name (`"TachyonHub"`, ...).
     pub const fn display_name(self) -> &'static str {
         match self {
@@ -389,7 +399,9 @@ fn migrate_app_support_under(home: &Path, app: TachyonApp) -> PathBuf {
     let support = home.join("Library").join("Application Support");
     let target = support.join(app.display_name());
     let legacy = [support.join(app.legacy_display_name())];
-    let _ = migrate_legacy_dir_once(&target, &legacy, &["ipc.sock"]);
+    // Security-scoped bookmarks (`controlcenter.bookmark`) are bound to the originating
+    // Bundle ID and cannot be reused after renaming `FeatherBar` -> `TachyonBar`.
+    let _ = migrate_legacy_dir_once(&target, &legacy, &["ipc.sock", "controlcenter.bookmark"]);
     target
 }
 

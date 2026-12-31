@@ -632,7 +632,7 @@ define_messages! {
         OpenGitHub => ("Open GitHub", "GitHub を開く"),
         VibeCodingNote => (
             "Personal Mac utilities built with 100% vibe coding — local-first and open source.",
-            "100% バイブコーディングで育てている個人製 Mac ユーティリティ。ローカル完結・オープンソースです。"
+            "100% バイブコーディングで作っている個人用 Mac ユーティリティです。ローカル完結・オープンソースで公開しています。"
         ),
         Quit => ("Quit", "終了"),
         Save => ("Save", "保存"),
@@ -642,6 +642,15 @@ define_messages! {
         Enable => ("Enable", "有効にする"),
         Disable => ("Disable", "無効にする"),
         Refresh => ("Refresh", "更新"),
+        CheckForUpdates => ("Check for Updates…", "アップデートを確認…"),
+        UpdateAvailableTitle => ("Update Available", "新しいバージョンがあります"),
+        UpToDateTitle => ("You're Up to Date", "最新バージョンです"),
+        NoReleaseYetTitle => ("No Published Release Yet", "公開リリースはまだありません"),
+        UpdateCheckFailedTitle => ("Update Check Failed", "アップデートの確認に失敗しました"),
+        UpdateViaHomebrewBtn => ("Update via Homebrew", "Homebrew で更新"),
+        OpenReleasePageBtn => ("Open Release Page", "リリースページを開く"),
+        UpdateDoneTitle => ("Update Complete", "アップデートが完了しました"),
+        UpdateFailedTitle => ("Update Failed", "アップデートに失敗しました"),
     }
 }
 
@@ -904,7 +913,7 @@ mod tests {
 
     #[test]
     fn common_msg_all_variants_non_empty_in_en_and_ja() {
-        assert_eq!(CommonMsg::ALL.len(), 24);
+        assert_eq!(CommonMsg::ALL.len(), 33);
         for &msg in CommonMsg::ALL {
             let en = msg.text(ResolvedLang::En);
             let ja = msg.text(ResolvedLang::Ja);

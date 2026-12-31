@@ -652,7 +652,7 @@ mod tests {
         let ja_evs = engine.tick_1s_for_lang(ResolvedLang::Ja);
         assert_eq!(ja_evs.len(), 1);
         assert_eq!(ja_evs[0].title, "タイマー終了");
-        assert_eq!(ja_evs[0].body, "設定したタイマーが完了しました。");
+        assert_eq!(ja_evs[0].body, "設定したタイマーが終了しました。");
 
         // Pomodoro Focus -> ShortBreak -> Focus -> ... -> 4th Focus -> LongBreak
         engine.pomo_remaining_secs = 1;

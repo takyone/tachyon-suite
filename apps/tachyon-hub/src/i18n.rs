@@ -10,7 +10,7 @@ tachyon_i18n::define_messages! {
         // ====================================================================
         AccessibilityWarningFooter => (
             "⚠ Accessibility not granted — click Permissions on the right (or search 'permissions')",
-            "⚠ Accessibility 未許可 — 右の Permissions から設定を開く（または permissions と検索）"
+            "⚠ アクセシビリティ未許可 · 右の「権限」から設定を開けます（permissions でも検索可）"
         ),
         PermissionsBadgeOk => ("✓ Permissions", "✓ 権限"),
 
@@ -18,11 +18,11 @@ tachyon_i18n::define_messages! {
         // Status Bar Menu
         // ====================================================================
         MenuOpenHub => ("Open TachyonHub", "TachyonHub を開く"),
-        MenuClipboardDrawer => ("Clipboard & Shots Drawer", "クリップボード & スクショ"),
-        MenuShotsVault => ("Shots & Recordings Vault", "スクショ & 録画保管庫"),
+        MenuClipboardDrawer => ("Clipboard & Shots Drawer", "クリップボード & スクリーンショット"),
+        MenuShotsVault => ("Shots & Recordings Vault", "スクリーンショット & 録画"),
         MenuAutoDelPrefix => ("Auto-del", "自動削除"),
         MenuProcs => ("System Processes (Procs)", "プロセス管理 (Procs)"),
-        MenuDiskExplorer => ("Disk & Storage Explorer", "ディスク容量エクスプローラ"),
+        MenuDiskExplorer => ("Disk & Storage Explorer", "ディスク容量エクスプローラー"),
         MenuSettings => ("Settings…  (⌘,)", "設定…  (⌘,)"),
         MenuMcpServing => (
             "MCP & Agent Settings…  (● Serving)",
@@ -38,11 +38,11 @@ tachyon_i18n::define_messages! {
         ),
         MenuGateway => (
             "MCP Gateway (Clients × Services)…",
-            "MCP ゲートウェイ (クライアント × サービス)…"
+            "MCP ゲートウェイ（クライアント × サービス）…"
         ),
         MenuInterceptMacOS => (
             "Intercept macOS ⌘⇧5 / ⌘⇧4 / ⌘⇧3 (Opt-in)",
-            "macOS ⌘⇧5 / ⌘⇧4 / ⌘⇧3 を取り込む (任意)"
+            "macOS ⌘⇧5 / ⌘⇧4 / ⌘⇧3 を取り込む（任意）"
         ),
         MenuQuickCaptureArea => ("Quick Capture Area", "範囲スクリーンショット"),
         MenuScrollingCapture => ("Scrolling Screenshot Capture…", "スクロール撮影…"),
@@ -55,37 +55,37 @@ tachyon_i18n::define_messages! {
         MenuSnapRestore => ("Snap: Restore  (⌃⌥⌫)", "ウィンドウ整列: 元に戻す  (⌃⌥⌫)"),
         MenuSwitchToOptSpace => (
             "Switch Launcher Shortcut to ⌥Space",
-            "ランチャー起動キーを ⌥Space に切替"
+            "ランチャー起動キーを ⌥Space に切り替え"
         ),
         MenuSwitchToCmdSpace => (
             "Switch Launcher Shortcut to ⌘Space",
-            "ランチャー起動キーを ⌘Space に切替"
+            "ランチャー起動キーを ⌘Space に切り替え"
         ),
         MenuEditConfig => (
             "Edit Config JSON (Hotkeys / Local Embeddings)…",
-            "設定 JSON を開く (ホットキー / ローカル埋め込み)…"
+            "設定 JSON を開く（ホットキー / ローカル埋め込み）…"
         ),
         MenuResetTabOrder => ("Reset Tab Order to Default", "タブ順を初期状態に戻す"),
-        MenuReloadIndex => ("Reload Apps & Jobs", "アプリとジョブを再読込"),
+        MenuReloadIndex => ("Reload Apps & Jobs", "アプリとジョブを再読み込み"),
         MenuPermAccessibilityGranted => (
             "✓ Accessibility (Snap / Auto-Paste / Scroll) — Granted",
-            "✓ アクセシビリティ (整列 / 自動貼付 / スクロール) — 許可済み"
+            "✓ アクセシビリティ（整列 / 自動ペースト / スクロール）— 許可済み"
         ),
         MenuPermAccessibilityNeeded => (
             "⚠ Accessibility (Snap / Auto-Paste / Scroll) — Open Settings…",
-            "⚠ アクセシビリティ (整列 / 自動貼付 / スクロール) — 設定を開く…"
+            "⚠ アクセシビリティ（整列 / 自動ペースト / スクロール）— システム設定を開く…"
         ),
         MenuPermScreenGranted => (
             "✓ Screen Recording (Screenshots / Scroll) — Granted",
-            "✓ 画面収録 (スクショ / スクロール撮影) — 許可済み"
+            "✓ 画面収録（スクリーンショット / スクロール撮影）— 許可済み"
         ),
         MenuPermScreenNeeded => (
             "⚠ Screen Recording (Screenshots / Scroll) — Open Settings…",
-            "⚠ 画面収録 (スクショ / スクロール撮影) — 設定を開く…"
+            "⚠ 画面収録（スクリーンショット / スクロール撮影）— システム設定を開く…"
         ),
         MenuPermAutomation => (
             "→ Automation (Browser Tabs) — Open Settings…",
-            "→ オートメーション (ブラウザタブ) — 設定を開く…"
+            "→ オートメーション（ブラウザタブ）— システム設定を開く…"
         ),
         MenuQuitHub => ("Quit TachyonHub", "TachyonHub を終了"),
 
@@ -94,75 +94,75 @@ tachyon_i18n::define_messages! {
         // ====================================================================
         CmdDiskExplorerSub => (
             "Largest-first folder tree, Spotlight file search, and safe Move to Trash",
-            "フォルダ容量の大きい順ツリー・Spotlight ファイル検索・ゴミ箱移動"
+            "容量の大きい順のフォルダー一覧・Spotlight ファイル検索・ゴミ箱へ移動"
         ),
         CmdShotsVaultSub => (
             "Browse, edit, OCR, compress MP4, and auto-expire temporary shots & recordings (⇧⌘V → Tab)",
-            "一時保存スクショ＆画面収録の一覧・編集・OCR・MP4圧縮・自動削除管理 (⇧⌘V → Tab)"
+            "一時保存のスクリーンショット・画面収録の一覧、注釈編集、OCR、MP4 圧縮、自動削除を管理 (⇧⌘V → Tab)"
         ),
         CmdToggleMacOSHandoffSub => (
             "Toggle opt-in handoff of macOS ⌘⇧5 / ⌘⇧4 / ⌘⇧3 captures into TachyonHub",
-            "macOS 標準の ⌘⇧5 / ⌘⇧4 / ⌘⇧3（スクショ・画面収録）の TachyonHub 引き継ぎを ON/OFF"
+            "macOS 標準の ⌘⇧5 / ⌘⇧4 / ⌘⇧3（スクリーンショット・画面収録）の取り込みを切り替え"
         ),
         CmdScreenshotAreaSub => (
             "Capture a screen region and annotate with arrows, mosaic, blur, and offline OCR (⇧⌘2)",
-            "画面の範囲を選択して撮影し、矢印・モザイク・OCR・ぼかしで注釈編集 (⇧⌘2)"
+            "画面の範囲を選んで撮影し、矢印・モザイク・ぼかし・オフライン OCR で注釈編集 (⇧⌘2)"
         ),
         CmdScreenshotScrollSub => (
             "Auto-scroll a selected region and stitch into a tall PNG with sticky-header handling",
-            "選択範囲を自動スクロール撮影し、固定ヘッダ対応で縦長 PNG に自動結合"
+            "選択範囲を自動スクロール撮影し、固定ヘッダー対応で縦長 PNG に結合"
         ),
         CmdScreenshotFullSub => (
             "Capture full display into the ephemeral annotation editor (no Desktop clutter)",
-            "全画面を撮影して注釈エディタで開く（自動保存しないエフェメラル編集）"
+            "全画面を撮影して注釈エディターで開く（デスクトップには自動保存しません）"
         ),
         CmdScreenshotClipboardSub => (
             "Open the current clipboard image in the annotation editor for markup, OCR, and copy",
-            "クリップボードの画像を注釈エディタで開いて編集・OCR・コピー"
+            "クリップボードの画像を注釈エディターで開いて編集・OCR・コピー"
         ),
         CmdTaskManagerSub => (
             "Monitor CPU/memory of running apps & processes and force quit — System Processes (⌃⇧⎋)",
-            "起動中のアプリ・プロセスの CPU/メモリ監視と強制終了 — System Processes (Procs) (⌃⇧⎋)"
+            "起動中のアプリ・プロセスの CPU / メモリ監視と強制終了（Procs）(⌃⇧⎋)"
         ),
         CmdJobsManagerSub => (
             "Create, start, inspect logs, and test local Dev Server, MCP, Cron, and One-shot jobs (⌘E)",
-            "ローカルサーバー・MCP・Cron・One-shot ジョブの作成・起動・ログ・HTTP/MCPテスト管理画面を開く (⌘E)"
+            "ローカル開発サーバー・MCP・Cron・One-shot ジョブの作成、起動、ログ確認、HTTP / MCP テスト (⌘E)"
         ),
         CmdJobsManagerShortSub => (
             "Create, inspect logs, and test local Dev Server, MCP, Cron, and One-shot jobs",
-            "Dev Server・MCP・Cron・One-shot ジョブの作成・ログ・HTTP/MCPテスト管理画面"
+            "開発サーバー・MCP・Cron・One-shot ジョブの作成、ログ確認、HTTP / MCP テスト"
         ),
         CmdGatewaySettingsSub => (
             "Manage per-client MCP allowlists, icons, setup commands, and Gateway ON/OFF (⌘G)",
-            "AIクライアント別のMCPサービス許可・アイコン・接続コマンド・Gateway ON/OFFを管理 (⌘G)"
+            "AI クライアント別の MCP 許可設定、アイコン、接続コマンド、ゲートウェイの ON/OFF を管理 (⌘G)"
         ),
         CmdGatewaySettingsShortSub => (
             "Manage per-client MCP access permissions, icons, and setup commands",
-            "AIクライアント別のMCPアクセス許可・アイコン・接続コマンドを管理"
+            "AI クライアント別の MCP アクセス許可、アイコン、接続コマンドを管理"
         ),
         CmdClipboardDrawerSub => (
             "Open Clipboard history and ephemeral Shots vault",
-            "クリップボード履歴と一時スクショ保管庫を開く"
+            "クリップボード履歴と一時スクリーンショットを開く"
         ),
         CmdHubSettingsSub => (
             "Open TachyonHub multi-tab preferences (⌘, or the gear button at top right)",
-            "TachyonHub のマルチタブ設定画面を開く（⌘, または右上の歯車アイコン）"
+            "TachyonHub の設定ウィンドウを開く（⌘, または右上の歯車ボタン）"
         ),
         CmdMcpSettingsSub => (
             "Configure MCP serving toggle, 1-click agent connections, privacy filters, and audit log",
-            "MCP サーバー ON/OFF・主要エージェントへの接続設定・秘匿フィルタ・監査ログを開く"
+            "MCP サーバーの ON/OFF、主要エージェント接続設定、秘匿フィルター、監査ログを開く"
         ),
         CmdOpenProvidersSub => (
             "Reveal ~/.config/tachyon-hub/providers in Finder (external JSON activity providers)",
-            "~/.config/tachyon-hub/providers を Finder で開く（外部アプリ JSON プロバイダ置き場）"
+            "~/.config/tachyon-hub/providers を Finder で開く（外部 JSON プロバイダーの配置先）"
         ),
         CmdReloadIndexSub => (
             "Rescan installed apps, registered jobs, and external activity providers",
-            "アプリ一覧と登録ジョブ・外部プロバイダを再スキャン"
+            "インストール済みアプリ、登録ジョブ、外部プロバイダーを再読み込み"
         ),
         CmdOpenConfigSub => (
             "Open ~/.config/tachyon-hub/config.json in your default editor",
-            "~/.config/tachyon-hub/config.json を開く"
+            "~/.config/tachyon-hub/config.json を既定のエディターで開く"
         ),
         PermAccessibilityGrantedSub => (
             "✓ Granted — ↩ Open Privacy & Security → Accessibility",
@@ -174,11 +174,11 @@ tachyon_i18n::define_messages! {
         ),
         PermScreenGrantedSub => (
             "✓ Granted — ↩ Open Privacy & Security → Screen & System Audio Recording",
-            "✓ 許可済み — ↩ プライバシーとセキュリティ → 画面収録を開く"
+            "✓ 許可済み — ↩ プライバシーとセキュリティ → 画面収録とシステムオーディオ録音を開く"
         ),
         PermScreenNeededSub => (
             "⚠ Not Granted — ↩ Open Privacy & Security → Screen & System Audio Recording",
-            "⚠ 未許可 — ↩ プライバシーとセキュリティ → 画面収録を開く"
+            "⚠ 未許可 — ↩ プライバシーとセキュリティ → 画面収録とシステムオーディオ録音を開く"
         ),
         PermAutomationSub => (
             "→ Optional — ↩ Open Privacy & Security → Automation",
@@ -190,11 +190,11 @@ tachyon_i18n::define_messages! {
         // ====================================================================
         SnapLeftHalfSub => (
             "Snap to left half (press repeatedly to cycle 50% → 67% → 33%)",
-            "画面の左半分に配置（連打で 50% → 67% → 33%）"
+            "画面の左半分に配置（繰り返すと 50% → 67% → 33%）"
         ),
         SnapRightHalfSub => (
             "Snap to right half (press repeatedly to cycle 50% → 67% → 33%)",
-            "画面の右半分に配置（連打で 50% → 67% → 33%）"
+            "画面の右半分に配置（繰り返すと 50% → 67% → 33%）"
         ),
         SnapMaximizeSub => (
             "Expand to full visible desktop without entering macOS fullscreen",
@@ -226,7 +226,7 @@ tachyon_i18n::define_messages! {
         // Settings Window & Tabs
         // ====================================================================
         SettingsWindowTitle => ("TachyonHub Settings", "TachyonHub 設定"),
-        SettingsBrandSub => ("Preferences & Agent Hub", "環境設定 & エージェントハブ"),
+        SettingsBrandSub => ("Preferences & Agent Hub", "設定 & エージェントハブ"),
         TabGeneral => ("General", "一般"),
         TabMcpAgent => ("MCP & Agent", "MCP & エージェント"),
         TabGateway => ("Clients & Gateway", "クライアント & ゲートウェイ"),
@@ -238,21 +238,21 @@ tachyon_i18n::define_messages! {
         LanguageCardTitle => ("Language", "言語"),
         LanguageCardDesc => (
             "Shared across TachyonHub, TachyonNotch, TachyonBar, and TachyonMixer.",
-            "TachyonHub・TachyonNotch・TachyonBar・TachyonMixer 共通の表示言語。"
+            "TachyonHub・TachyonNotch・TachyonBar・TachyonMixer で共通の表示言語を設定します。"
         ),
         GenShortcutsTitle => (
             "Launcher & Window Shortcuts",
-            "ランチャー & ウィンドウショートカット"
+            "ランチャー & ウィンドウ整列のショートカット"
         ),
         GenHotkeyLabel => ("Launcher Activation Hotkey", "ランチャー起動ホットキー"),
         GenWindowHotkeysCheck => (
             "Enable Global Window Snapping Hotkeys (⌃⌥← / → / ↑ / ↓ / ↩ / C)",
-            "グローバルウィンドウ整列ホットキーを有効にする (⌃⌥← / → / ↑ / ↓ / ↩ / C)"
+            "ウィンドウ整列のグローバルショートカットを有効にする (⌃⌥← / → / ↑ / ↓ / ↩ / C)"
         ),
         GenTabOrderTitle => ("Launcher Top Domain Order", "ランチャー上部ドメイン順"),
         GenTabOrderDesc => (
             "Drag any domain tab left or right inside the Launcher (All · Services · Context · System).",
-            "ランチャー内でドメインタブを左右ドラッグして並べ替えできます (All · Services · Context · System)。"
+            "ランチャー内でドメインタブを左右にドラッグして並べ替えできます (All · Services · Context · System)。"
         ),
         GenResetTabOrderBtn => (
             "Reset Domain Order to Default",
@@ -261,16 +261,16 @@ tachyon_i18n::define_messages! {
         GenScriptsConfigTitle => ("Scripts & Configuration", "スクリプト & 設定"),
         GenManageScriptsBtn => ("Manage Scripts…", "スクリプト管理…"),
         GenEditConfigBtn => ("Edit Config JSON", "設定 JSON を開く"),
-        GenReloadBtn => ("Reload Apps & Scripts", "アプリとスクリプトを再読込"),
+        GenReloadBtn => ("Reload Apps & Scripts", "アプリとスクリプトを再読み込み"),
 
         // Permissions Tab
         PermsCardTitle => ("macOS System Permissions", "macOS システム権限"),
         PermsRefreshBtn => ("Refresh Status", "状態を更新"),
         PermsCardDesc => (
             "All permissions are optional — grant only what you use, then click Refresh Status.",
-            "すべての権限は任意です。利用する機能のみ許可して「状態を更新」を押してください。"
+            "すべての権限は任意です。利用する機能だけ許可して「状態を更新」を押してください。"
         ),
-        PermsOpenSettingsBtn => ("Open Settings…", "設定を開く…"),
+        PermsOpenSettingsBtn => ("Open Settings…", "システム設定を開く…"),
         PermsOptional => ("Optional", "任意"),
         PermsGranted => ("✓ Granted", "✓ 許可済み"),
         PermsNotGranted => ("⚠ Not Granted", "⚠ 未許可"),

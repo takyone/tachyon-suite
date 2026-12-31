@@ -372,6 +372,22 @@ pub fn jobs_store_path() -> PathBuf {
     config_dir().join("jobs.json")
 }
 
+/// Drop-in declarative service definitions directory (`~/.config/tachyon-hub/services.d`).
+/// Any regular `*.json` file placed here is merged into the effective Services list
+/// without being overwritten by GUI edits to `jobs.json`.
+#[allow(dead_code)]
+pub fn services_dropin_dir() -> PathBuf {
+    config_dir().join("services.d")
+}
+
+/// Drop-in declarative gateway ACL policy fragments directory (`~/.config/tachyon-hub/policies.d`).
+/// Any regular `*.json` file placed here is merged fail-closed (explicit deny overrides allow)
+/// on top of `gateway-policy.json`.
+#[allow(dead_code)]
+pub fn policies_dropin_dir() -> PathBuf {
+    config_dir().join("policies.d")
+}
+
 /// Managed job log directory (`~/Library/Application Support/TachyonHub/job_logs`).
 #[allow(dead_code)]
 pub fn job_logs_dir() -> PathBuf {

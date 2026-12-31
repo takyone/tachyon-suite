@@ -8,6 +8,7 @@ repository.workspace = true
 description = "Shared Obsidian Dark-Glass AppKit design system and widgets for Tachyon Suite"
 
 [dependencies]
+tachyon-core.workspace = true
 tachyon-i18n.workspace = true
 block2.workspace = true
 objc2.workspace = true
@@ -38,6 +39,7 @@ objc2-app-kit = { workspace = true, features = [
     "objc2-core-foundation",
     "objc2-core-graphics",
     "objc2-quartz-core",
+    "NSAlert",
     "NSAppearance",
     "NSApplication",
     "NSAttributedString",

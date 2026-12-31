@@ -5,7 +5,7 @@ cask "tachyon-notch" do
   url "https://github.com/takyone/tachyon-suite/releases/download/v#{version}/TachyonNotch-#{version}-arm64.zip"
   name "TachyonNotch"
   desc "Compact macOS Dynamic Notch utility for Now Playing, companion volume, Keep Awake, and File Shelf"
-  homepage "https://github.com/takyone/tachyon-suite"
+  homepage "https://github.com/takyone/tachyon-suite/tree/main/apps/tachyon-notch"
 
   depends_on macos: :sonoma
   depends_on arch: :arm64

@@ -1408,6 +1408,16 @@ define_class!(
             self.sync_closed_frame_if_needed();
         }
 
+        #[unsafe(method(onCheckForUpdatesClicked:))]
+        fn on_check_for_updates_clicked(&self, _sender: Option<&NSObject>) {
+            let mtm = MainThreadMarker::from(self);
+            tachyon_ui::present_update_check_dialog(
+                mtm,
+                tachyon_core::paths::TachyonApp::Notch,
+                env!("CARGO_PKG_VERSION"),
+            );
+        }
+
         #[unsafe(method(onQuitClicked:))]
         fn on_quit_clicked(&self, _sender: Option<&NSObject>) {
             let mtm = MainThreadMarker::from(self);
@@ -4963,6 +4973,17 @@ impl TachyonNotchController {
         menu.addItem(&lang_parent);
 
         menu.addItem(&NSMenuItem::separatorItem(mtm));
+
+        let upd_mi = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc(),
+                &NSString::from_str(CommonMsg::CheckForUpdates.text(lang)),
+                Some(sel!(onCheckForUpdatesClicked:)),
+                &NSString::from_str(""),
+            )
+        };
+        unsafe { upd_mi.setTarget(Some(self)) };
+        menu.addItem(&upd_mi);
 
         let quit_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(

@@ -17,10 +17,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{expand_tilde, job_logs_dir, jobs_store_path as config_jobs_store_path, now_unix, FeatherHubConfig};
+use crate::config::{
+    expand_tilde, job_logs_dir, jobs_store_path as config_jobs_store_path, now_unix,
+    services_dropin_dir, FeatherHubConfig,
+};
 
 #[allow(dead_code)]
 pub const JOBS_STORE_VERSION: u32 = 1;
+#[allow(dead_code)]
+pub const SERVICE_DROPIN_SCHEMA_VERSION: &str = "tachyonhub.service/v1";
+const MAX_DROPIN_SERVICE_FILE_BYTES: u64 = 512 * 1024;
 #[allow(dead_code)]
 pub const JOB_SECRET_KEYCHAIN_SERVICE: &str = "dev.takyone.tachyon-hub.job-secret";
 const LEGACY_JOB_SECRET_KEYCHAIN_SERVICE: &str = "com.featherhub.job-secret";
@@ -669,8 +675,147 @@ pub fn jobs_store_path() -> PathBuf {
 }
 
 #[allow(dead_code)]
+#[derive(Debug, Clone, Default)]
+pub struct ServicesDropInReport {
+    pub jobs: Vec<JobDef>,
+    pub dropin_ids: HashSet<String>,
+    pub files_loaded: usize,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ServicesDropInBundle {
+    #[serde(default, alias = "jobs")]
+    services: Vec<JobDef>,
+}
+
+fn validate_dropin_job(job: &JobDef) -> Result<(), String> {
+    if job.id.trim().is_empty() {
+        return Err("missing non-empty `id`".into());
+    }
+    if job.title.trim().is_empty() {
+        return Err(format!("service '{}' is missing non-empty `title`", job.id));
+    }
+    if job.command.trim().is_empty() {
+        return Err(format!("service '{}' is missing non-empty `command`", job.id));
+    }
+    Ok(())
+}
+
+/// Load and validate all regular `*.json` drop-in service files in `dir` in deterministic
+/// lexicographical order. Rejects symlinks and files larger than 512 KiB.
+#[allow(dead_code)]
+pub fn load_services_dropin_dir(dir: &Path) -> ServicesDropInReport {
+    let mut report = ServicesDropInReport::default();
+    let Ok(dir_meta) = fs::symlink_metadata(dir) else {
+        return report;
+    };
+    if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+        report
+            .errors
+            .push(format!("{}: refusing symlinked or non-directory services.d", dir.display()));
+        return report;
+    }
+
+    let Ok(entries) = fs::read_dir(dir) else {
+        return report;
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|ent| ent.path()))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| !n.starts_with('.') && n.ends_with(".json"))
+        })
+        .collect();
+    paths.sort();
+
+    for path in paths {
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            report
+                .errors
+                .push(format!("{}: skipping symlink or non-regular file", path.display()));
+            continue;
+        }
+        if meta.len() > MAX_DROPIN_SERVICE_FILE_BYTES {
+            report.errors.push(format!(
+                "{}: exceeds {} byte drop-in limit",
+                path.display(),
+                MAX_DROPIN_SERVICE_FILE_BYTES
+            ));
+            continue;
+        }
+        let text = match fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) => {
+                report.errors.push(format!("{}: read error: {e}", path.display()));
+                continue;
+            }
+        };
+
+        let parsed: Result<Vec<JobDef>, String> =
+            if let Ok(bundle) = serde_json::from_str::<ServicesDropInBundle>(&text) {
+                Ok(bundle.services)
+            } else if let Ok(single) = serde_json::from_str::<JobDef>(&text) {
+                Ok(vec![single])
+            } else if let Ok(list) = serde_json::from_str::<Vec<JobDef>>(&text) {
+                Ok(list)
+            } else {
+                Err("expected a service object, `{ \"services\": [...] }` bundle, or array".into())
+            };
+
+        match parsed {
+            Ok(items) => {
+                let mut file_ok = true;
+                for item in items {
+                    if let Err(reason) = validate_dropin_job(&item) {
+                        report.errors.push(format!("{}: {reason}", path.display()));
+                        file_ok = false;
+                        continue;
+                    }
+                    let id = item.id.clone();
+                    if let Some(pos) = report.jobs.iter().position(|j| j.id == id) {
+                        report.jobs[pos] = item;
+                    } else {
+                        report.jobs.push(item);
+                    }
+                    report.dropin_ids.insert(id);
+                }
+                if file_ok {
+                    report.files_loaded += 1;
+                }
+            }
+            Err(e) => {
+                report.errors.push(format!("{}: {e}", path.display()));
+            }
+        }
+    }
+
+    report
+}
+
+/// Merge base `jobs.json` items with `services.d/*.json` drop-ins (drop-ins override by `id`).
+#[allow(dead_code)]
+pub fn merge_jobs_with_dropins(base: Vec<JobDef>, dropins: &[JobDef]) -> Vec<JobDef> {
+    let mut merged = base;
+    for item in dropins {
+        if let Some(pos) = merged.iter().position(|j| j.id == item.id) {
+            merged[pos] = item.clone();
+        } else {
+            merged.push(item.clone());
+        }
+    }
+    merged
+}
+
+#[allow(dead_code)]
 pub fn load_declarative_jobs() -> Vec<JobDef> {
-    load_declarative_jobs_from(&jobs_store_path())
+    let base = load_declarative_jobs_from(&jobs_store_path());
+    let dropins = load_services_dropin_dir(&services_dropin_dir());
+    merge_jobs_with_dropins(base, &dropins.jobs)
 }
 
 #[allow(dead_code)]
@@ -685,7 +830,8 @@ pub fn load_declarative_jobs_from(path: &Path) -> Vec<JobDef> {
     serde_json::from_str::<Vec<JobDef>>(&text).unwrap_or_default()
 }
 
-/// Load all declarative jobs from `~/.config/tachyon-hub/jobs.json`.
+/// Load all declarative jobs from `~/.config/tachyon-hub/jobs.json` merged with
+/// drop-in files under `~/.config/tachyon-hub/services.d/*.json`.
 #[allow(dead_code)]
 pub fn load_all_jobs(_config: &FeatherHubConfig) -> Vec<JobDef> {
     load_declarative_jobs()
@@ -697,9 +843,37 @@ pub fn load_all_jobs_from_store(store_path: &Path) -> Vec<JobDef> {
 }
 
 /// Persist declarative jobs atomically with `0600` perms.
+/// Unmodified services that originate strictly from `services.d/*.json` are kept out of
+/// `jobs.json` so dotfile drop-ins stay cleanly separated and never duplicated.
 #[allow(dead_code)]
 pub fn save_declarative_jobs(jobs: &[JobDef]) -> Result<(), String> {
-    save_declarative_jobs_to(&jobs_store_path(), jobs)
+    let dropins = load_services_dropin_dir(&services_dropin_dir());
+    if dropins.jobs.is_empty() {
+        return save_declarative_jobs_to(&jobs_store_path(), jobs);
+    }
+    let existing_base_ids: HashSet<String> = load_declarative_jobs_from(&jobs_store_path())
+        .into_iter()
+        .map(|j| j.id)
+        .collect();
+    let dropin_by_id: HashMap<&str, &JobDef> = dropins
+        .jobs
+        .iter()
+        .map(|j| (j.id.as_str(), j))
+        .collect();
+
+    let filtered: Vec<JobDef> = jobs
+        .iter()
+        .filter(|job| {
+            if let Some(di) = dropin_by_id.get(job.id.as_str()) {
+                // Keep in jobs.json only if user explicitly had it there or modified it away from drop-in.
+                existing_base_ids.contains(&job.id) || *di != *job
+            } else {
+                true
+            }
+        })
+        .cloned()
+        .collect();
+    save_declarative_jobs_to(&jobs_store_path(), &filtered)
 }
 
 #[allow(dead_code)]
@@ -3240,5 +3414,72 @@ n[::]:9090
             JobDef::effective_virtual_tool_slug("v2.0/users/{id}"),
             "v2_0_users_id"
         );
+    }
+
+    #[test]
+    fn services_dropin_dir_loads_single_bundle_overrides_and_skips_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let dir = std::env::temp_dir().join(format!(
+            "tachyon_services_d_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(
+            dir.join("10-single.json"),
+            r#"{
+                "schemaVersion": "tachyonhub.service/v1",
+                "id": "local-api",
+                "title": "Local API v1",
+                "kind": "server",
+                "command": "echo api1",
+                "port": 4001
+            }"#,
+        )
+        .unwrap();
+
+        fs::write(
+            dir.join("20-bundle.json"),
+            r#"{
+                "schemaVersion": "tachyonhub.service/v1",
+                "services": [
+                    {
+                        "id": "local-api",
+                        "title": "Local API v2",
+                        "kind": "server",
+                        "command": "echo api2",
+                        "port": 4002
+                    },
+                    {
+                        "id": "daily-ping",
+                        "title": "Daily Ping",
+                        "kind": "one_shot",
+                        "command": "echo ok"
+                    }
+                ]
+            }"#,
+        )
+        .unwrap();
+
+        let outside = std::env::temp_dir().join(format!(
+            "tachyon_services_d_outside_{}.json",
+            std::process::id()
+        ));
+        fs::write(&outside, r#"{"id":"evil","title":"Evil","kind":"one_shot","command":"true"}"#).unwrap();
+        symlink(&outside, dir.join("30-symlink.json")).unwrap();
+
+        let report = load_services_dropin_dir(&dir);
+        assert_eq!(report.files_loaded, 2);
+        assert_eq!(report.jobs.len(), 2);
+        assert_eq!(report.errors.len(), 1, "expected symlink rejection error");
+        let api = report.jobs.iter().find(|j| j.id == "local-api").unwrap();
+        assert_eq!(api.title, "Local API v2");
+        assert_eq!(api.port, Some(4002));
+        assert!(report.jobs.iter().all(|j| j.id != "evil"));
+
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_file(&outside);
     }
 }

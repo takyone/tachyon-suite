@@ -31,10 +31,12 @@ All four apps live in one Rust workspace, share four internal foundation crates 
 
 | App | Bundle ID | macOS | CLI | Role |
 |---|---|---|---|---|
-| **TachyonHub** | `dev.takyone.tachyon-hub` | 14.2+ | `tyhub` | Agent-First launcher (`⌘Space`), 3-domain (`Services` / `Context` / `System`) unified search, Disk / Procs / Shots / Vision OCR / Window hub, and local MCP Polyfill Gateway |
-| **TachyonNotch** | `dev.takyone.tachyon-notch` | 14.2+ | — | Compact MacBook Dynamic Notch for Now Playing, optional TachyonMixer volume sync, Keep Awake / Pomodoro / Timer, and File Shelf / AirDrop |
-| **TachyonBar** | `dev.takyone.tachyon-bar` | 26.0+ (Tahoe) | — | Minimal menu bar organizer with a single toggle icon, frosted floating bar, and pre-write plist backup |
-| **TachyonMixer** | `dev.takyone.tachyon-mixer` | 14.2+ | — | Master & per-app (`0%–150%`) volume mixer built on Apple's Core Audio Process Tap API |
+| **[TachyonHub](apps/tachyon-hub/README.md)** | `dev.takyone.tachyon-hub` | 14.2+ | `tyhub` | Agent-First launcher (`⌘Space`), 3-domain (`Services` / `Context` / `System`) unified search, Disk / Procs / Shots / Vision OCR / Window hub, and local MCP Polyfill Gateway |
+| **[TachyonNotch](apps/tachyon-notch/README.md)** | `dev.takyone.tachyon-notch` | 14.2+ | — | Compact MacBook Dynamic Notch for Now Playing, optional TachyonMixer volume sync, Keep Awake / Pomodoro / Timer, and File Shelf / AirDrop |
+| **[TachyonBar](apps/tachyon-bar/README.md)** | `dev.takyone.tachyon-bar` | 26.0+ (Tahoe) | — | Minimal menu bar organizer with a single toggle icon, frosted floating bar, and pre-write plist backup |
+| **[TachyonMixer](apps/tachyon-mixer/README.md)** | `dev.takyone.tachyon-mixer` | 14.2+ | — | Master & per-app (`0%–150%`) volume mixer built on Apple's Core Audio Process Tap API |
+
+> Each app has its own standalone README (`apps/tachyon-{hub,notch,bar,mixer}/README.md`) and independent version/release tag (`hub-v*`, `notch-v*`, `bar-v*`, `mixer-v*`, plus optional coordinated suite tags `v*`).
 
 ---
 
@@ -136,12 +138,22 @@ Installing `tachyon-hub` also links the **`tyhub`** CLI automatically:
 
 ```bash
 tyhub ping
+tyhub version
 tyhub search "clock" --scope services
-tyhub procs --limit 10
-tyhub disk diagnose
-tyhub activity list --state active --json
-# MCP stdio server command: tyhub mcp
+tyhub config init && tyhub config validate
+tyhub update --check --app all
+tyhub update --app hub
+# MCP stdio server command: tyhub --mcp
 ```
+
+### Declarative Dotfiles Customization (`services.d/`, `providers/`, `policies.d/`)
+
+After installing `tachyon-hub` standalone via Homebrew, drop regular `*.json` files into `~/.config/tachyon-hub/services.d/`, `~/.config/tachyon-hub/providers/`, or `~/.config/tachyon-hub/policies.d/` to customize your environment declaratively without touching GUI-managed files. See [`docs/CONFIG_PROTOCOL.md`](docs/CONFIG_PROTOCOL.md) and [`schemas/`](schemas/).
+
+### Opt-In Updates & Independent Per-App Releases
+
+- **Explicit updates only**: Every app offers **Check for Updates…** in its menu, and the CLI supports `tyhub update --check` / `tyhub update --app <hub|notch|bar|mixer|all>`. Nothing runs on startup or in the background.
+- **Per-app release automation**: Cut an independent app release (e.g. `./scripts/release.sh --app bar --bump 0.1.1 --notes --tag`) or a coordinated suite release (`--app all`).
 
 *(Note: `tachyon-bar` requires macOS 26 Tahoe; `tachyon-hub`, `tachyon-notch`, and `tachyon-mixer` run on macOS 14.2 Sonoma or newer.)*
 

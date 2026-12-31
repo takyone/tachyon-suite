@@ -7,14 +7,14 @@ define_messages! {
     pub enum NotchMsg {
         // Top-level header tabs & header controls
         TabMedia => ("Media", "メディア"),
-        TabFocus => ("Focus", "集中"),
+        TabFocus => ("Focus", "ツール"),
         TabFocusTooltip => ("Timer, Pomodoro & Awake", "タイマー・ポモドーロ・スリープ防止"),
-        TabShelf => ("Shelf", "トレイ"),
+        TabShelf => ("Shelf", "シェルフ"),
         TabBack => ("‹ Back", "‹ 戻る"),
-        HeaderKeepAwakeToggle => ("Toggle Keep Awake (Caffeinate)", "スリープ防止を切替"),
+        HeaderKeepAwakeToggle => ("Toggle Keep Awake (Caffeinate)", "スリープ防止を切り替え"),
         HeaderKeepAwakeOffTooltip => (
             "Keep Awake OFF (Caffeinate) — Click to toggle",
-            "スリープ防止 OFF — クリックで切替"
+            "スリープ防止: オフ（クリックで切り替え）"
         ),
         HeaderPinTooltip => ("Keep notch expanded", "ノッチを開いたまま固定"),
         HeaderOptionsDesc => ("Options", "オプション"),
@@ -23,113 +23,113 @@ define_messages! {
         NothingPlaying => ("Nothing Playing", "再生中のメディアはありません"),
         NothingPlayingSubtitle => (
             "Play in Music, Spotify, or Safari • Drop files anytime",
-            "Music・Spotify・Safari で再生 • ファイルのドロップも可"
+            "Music・Spotify・Safari で再生 · ファイルのドロップ可"
         ),
         ArtworkFocusTooltip => ("Click to bring app to front", "クリックでアプリを前面に表示"),
-        RemovePausedTrack => ("Remove paused track", "一時停止中のトラックを削除"),
-        RemovePausedApp => ("Remove paused app from list", "一時停止中のアプリをリストから削除"),
+        RemovePausedTrack => ("Remove paused track", "一時停止中のトラックを一覧から外す"),
+        RemovePausedApp => ("Remove paused app from list", "一時停止中のアプリを一覧から外す"),
         EnableAxDetailHint => (
             "Enable Song Title & Cover Art (Accessibility)  →",
-            "曲名とアートワークを有効化（アクセシビリティ） →"
+            "アクセシビリティ許可で曲名・アート表示 →"
         ),
         EnableAxListBanner => (
             "Grant Accessibility for YT Music Art & Per-App Pause  →",
-            "YT Music アート・個別一時停止のためアクセシビリティを許可 →"
+            "YouTube Music のアート表示・個別操作にはアクセシビリティを許可 →"
         ),
         TransportPrev => ("Previous", "前へ"),
         TransportPlayPause => ("Play / Pause", "再生 / 一時停止"),
         TransportNext => ("Next", "次へ"),
-        VolumeMuteTooltip => ("Mute / Unmute", "ミュート切替"),
-        VolumeMuteAppTooltip => ("Mute / Unmute app", "アプリのミュート切替"),
+        VolumeMuteTooltip => ("Mute / Unmute", "ミュート / 解除"),
+        VolumeMuteAppTooltip => ("Mute / Unmute app", "このアプリのミュートを切り替え"),
         VolumeDetailSliderTooltip => (
             "App volume (0–150%). Double-click for 100%.",
-            "アプリ音量 (0–150%)・ダブルクリックで 100%"
+            "アプリの音量（0〜150%）を調整します。ダブルクリックで 100% に戻ります。"
         ),
         VolumeListSliderTooltip => (
             "Drag or scroll (0–150%). Double-click for 100%.",
-            "ドラッグ／スクロールで調整 (0–150%)・ダブルクリックで 100%"
+            "ドラッグやスクロールで音量を調整します（0〜150%）。ダブルクリックで 100% に戻ります。"
         ),
         VolumeMutedShort => ("Mute", "消音"),
 
         // Shelf & AirDrop tab
         ShelfEmptyPrompt => (
             "Drop files here to hold on Shelf\nDrag out anytime into any app",
-            "ここにファイルをドロップして一時保管\nいつでも他アプリへドラッグできます"
+            "ここにファイルをドロップして一時保管\nいつでもほかのアプリへドラッグできます"
         ),
         AirDropTitle => ("AirDrop", "AirDrop"),
         AirDropTooltip => (
             "Drop files here to AirDrop immediately, or click to AirDrop Shelf items",
-            "ここにドロップしてすぐ AirDrop、またはクリックして保管ファイルを送信"
+            "ファイルをドロップしてすぐ AirDrop 送信、またはクリックしてシェルフのファイルを送信します。"
         ),
         ShelfTileTooltipHint => (
             "Drag out to drop anywhere • Click to reveal • Right-click to remove",
-            "ドラッグして他アプリへ渡す • クリックで Finder 表示 • 右クリックで削除"
+            "ほかのアプリへドラッグ · クリックで Finder に表示 · 右クリックでシェルフから外す"
         ),
 
         // Focus tab (Timer / Pomodoro / Awake)
         SubTabTimer => ("Timer", "タイマー"),
         SubTabPomodoro => ("Pomodoro", "ポモドーロ"),
-        SubTabAwake => ("Awake", "起動維持"),
-        StatusRunning => ("Running", "実行中"),
-        StatusPaused => ("Paused", "一時停止"),
+        SubTabAwake => ("Awake", "スリープ防止"),
+        StatusRunning => ("Running", "計測中"),
+        StatusPaused => ("Paused", "一時停止中"),
         BtnStart => ("Start", "開始"),
         BtnPause => ("Pause", "一時停止"),
         BtnResume => ("Resume", "再開"),
         BtnStartBreak => ("Start Break", "休憩を開始"),
         BtnReset => ("Reset", "リセット"),
         BtnSkip => ("Skip", "スキップ"),
-        BtnAutoAwake => ("Auto Awake", "集中中は維持"),
+        BtnAutoAwake => ("Auto Awake", "自動スリープ防止"),
         AutoAwakeTooltip => (
             "Automatically keep Mac awake during Pomodoro Focus",
-            "ポモドーロ集中中は自動でスリープを防止"
+            "ポモドーロの作業中は自動でスリープを防ぎます。"
         ),
-        PhaseFocus => ("Focus", "集中"),
+        PhaseFocus => ("Focus", "作業"),
         PhaseShortBreak => ("Short Break", "小休憩"),
         PhaseLongBreak => ("Long Break", "長休憩"),
 
         // Awake sub-pane & sleep policies
         AwakeOff => ("Awake Off", "スリープ防止 OFF"),
-        AwakeActivePrefix => ("Awake", "起動維持"),
-        AwakeFocusSource => ("Awake · Focus", "起動維持 · 集中"),
+        AwakeActivePrefix => ("Awake", "スリープ防止"),
+        AwakeFocusSource => ("Awake · Focus", "スリープ防止 · 作業"),
         BtnScreenOff => (" Screen Off", " 画面オフ"),
         ScreenOffEnabledTooltip => (
             "Keep Mac awake and turn off screen after hands settle",
-            "Mac を起動したまま、操作が止まった後に画面をオフにします"
+            "Mac のスリープを防いだまま、操作が止まったあとで画面をオフにします。"
         ),
         ScreenOffDisabledTooltip => (
             "Enable 'Allow Display Sleep' first to turn off screen while awake",
-            "先に「画面スリープ許可」を有効にしてください"
+            "先に「画面スリープを許可」を有効にしてください。"
         ),
-        OptAllowDisplaySleep => ("Allow Display Sleep", "画面スリープ許可"),
+        OptAllowDisplaySleep => ("Allow Display Sleep", "画面スリープを許可"),
         OptAllowDisplaySleepTooltip => (
             "Allow display to dim/sleep while system stays awake",
-            "システムを起動したまま画面の暗転・スリープを許可"
+            "Mac 本体のスリープは防いだまま、画面の暗転とスリープだけを許可します。"
         ),
-        OptLidClosedAc => ("Lid Closed (AC)", "閉蓋時も維持 (AC)"),
+        OptLidClosedAc => ("Lid Closed (AC)", "閉じたまま稼働 (AC)"),
         OptLidClosedAcTooltip => (
             "Prevent sleep when lid is closed on AC power (IOKit, auto-released on quit)",
-            "AC 電源接続時に画面を閉じてもスリープを防止（終了時に自動解除）"
+            "AC 電源接続時は、画面を閉じてもスリープを防ぎます（アプリ終了時に自動解除）。"
         ),
         OptLowBattery => ("Stop < 20%", "20%以下で停止"),
         OptLowBatteryTooltip => (
             "Auto-stop Keep Awake on battery at or below 20%",
-            "バッテリー駆動時に残量 20% 以下でスリープ防止を自動停止"
+            "バッテリー駆動時、残量が 20% 以下になるとスリープ防止を自動で停止します。"
         ),
-        OptDiskAwake => ("Disk Awake", "ディスク維持"),
-        OptDiskAwakeTooltip => ("Prevent disk idle sleep", "ディスクのアイドルスリープを防止"),
-        OptOnFocus => ("On Focus", "集中中は維持"),
+        OptDiskAwake => ("Disk Awake", "ディスク停止防止"),
+        OptDiskAwakeTooltip => ("Prevent disk idle sleep", "ディスクのアイドルスリープを防ぎます。"),
+        OptOnFocus => ("On Focus", "ポモドーロ連動"),
         OptOnFocusTooltip => (
             "Automatically stay awake during Pomodoro Focus",
-            "ポモドーロ集中セッション中は自動でスリープを防止"
+            "ポモドーロの作業中は自動でスリープを防ぎます。"
         ),
         OptAppTrigger => ("App Trigger", "アプリ連動"),
         OptAppTriggerTooltip => (
             "Auto-enable Keep Awake while chosen apps are running (zero polling)",
-            "選択したアプリの起動中は自動でスリープを防止（ポーリング不要）"
+            "指定したアプリの起動中は自動でスリープを防ぎます。"
         ),
         PolicyDisplaySleep => ("Display Sleep", "画面スリープ可"),
-        PolicyDisplayOn => ("Display On", "画面オン維持"),
-        PolicyLidAcSuffix => ("Lid AC", "閉蓋AC"),
+        PolicyDisplayOn => ("Display On", "画面オン"),
+        PolicyLidAcSuffix => ("Lid AC", "閉じたまま(AC)"),
         TriggerMenuHeader => ("Keep Awake While Running", "起動中はスリープを防止"),
         TriggerMenuClear => ("Clear App Triggers", "アプリ連動をすべて解除"),
 
@@ -140,15 +140,15 @@ define_messages! {
         ),
         MenuAccessibilityNeeded => (
             "⚠ Accessibility (Web App Art / Miniplayer) — Open Settings…",
-            "⚠ アクセシビリティ（Web アプリ・ミニプレーヤー）— 設定を開く…"
+            "⚠ アクセシビリティ（Web アプリ・ミニプレーヤー）— システム設定を開く…"
         ),
         MenuAutomation => (
             "→ Automation (Music / Spotify / Browsers) — Open Settings…",
-            "→ オートメーション（Music / Spotify / ブラウザ）— 設定を開く…"
+            "→ オートメーション（ミュージック / Spotify / ブラウザ）— システム設定を開く…"
         ),
         MenuNotifications => (
             "→ Notifications (Timer / Pomodoro Alerts) — Open Settings…",
-            "→ 通知（タイマー・ポモドーロ）— 設定を開く…"
+            "→ 通知（タイマー・ポモドーロ）— システム設定を開く…"
         ),
         MenuKeepAwakeTurnOff => (
             "✓ Keep Awake (Caffeinate) — Turn Off",
@@ -158,24 +158,24 @@ define_messages! {
             "Keep Awake (Caffeinate) — Turn On",
             "スリープ防止 — オンにする"
         ),
-        MenuSleepAwakeOptions => ("Sleep & Awake Options…", "スリープ・起動維持オプション…"),
+        MenuSleepAwakeOptions => ("Sleep & Awake Options…", "スリープ防止オプション…"),
         MenuScreenOffEnabled => (
             "Turn Off Screen Now (Keep Awake)",
-            "今すぐ画面をオフ（起動維持）"
+            "今すぐ画面をオフ（本体はスリープ防止）"
         ),
         MenuScreenOffDisabled => (
             "Turn Off Screen Now (Enable Allow Display Sleep first)",
-            "今すぐ画面をオフ（先に画面スリープ許可を有効化）"
+            "今すぐ画面をオフ（先に「画面スリープを許可」をオン）"
         ),
         MenuTimerPomodoro => ("Timer / Pomodoro…", "タイマー / ポモドーロ…"),
-        MenuClearShelf => ("Clear Shelf", "トレイを空にする"),
-        MenuAirDropShelf => ("AirDrop Shelf Files…", "トレイのファイルを AirDrop…"),
+        MenuClearShelf => ("Clear Shelf", "シェルフを空にする"),
+        MenuAirDropShelf => ("AirDrop Shelf Files…", "シェルフのファイルを AirDrop…"),
         MenuQuit => ("Quit TachyonNotch", "TachyonNotch を終了"),
 
         // Bottom keyboard shortcut hint bar
         HintMedia => (
             "Tab / ⇧Tab Tabs  ·  Space Play/Pause  ·  Esc Close",
-            "Tab / ⇧Tab タブ  ·  Space 再生/停止  ·  Esc 閉じる"
+            "Tab / ⇧Tab タブ  ·  Space 再生/一時停止  ·  Esc 閉じる"
         ),
         HintTimer => (
             "Tab / ⇧Tab Tabs  ·  ⌃Tab / ⌥Tab Sub  ·  Space Start  ·  R Reset",
@@ -198,15 +198,15 @@ define_messages! {
         NotifTimerFinishedTitle => ("Timer Finished", "タイマー終了"),
         NotifTimerFinishedBody => (
             "Your countdown timer has finished.",
-            "設定したタイマーが完了しました。"
+            "設定したタイマーが終了しました。"
         ),
-        NotifBreakNextFocusSubtitle => ("Next Focus Ready", "次の集中を開始できます"),
-        NotifLowBatteryTitle => ("Keep Awake Paused", "スリープ防止を一時停止"),
+        NotifBreakNextFocusSubtitle => ("Next Focus Ready", "次の作業を始められます"),
+        NotifLowBatteryTitle => ("Keep Awake Paused", "スリープ防止を一時停止しました"),
         NotifAwakeEndedTitle => ("Keep Awake Ended", "スリープ防止が終了しました"),
         NotifAwakeEndedSubtitle => ("TachyonNotch", "TachyonNotch"),
         NotifAwakeEndedBody => (
             "Keep Awake was turned off because the scheduled duration elapsed.",
-            "設定時間が経過したためスリープ防止を解除しました。"
+            "設定時間が経過したため、スリープ防止を解除しました。"
         ),
     }
 }
@@ -214,7 +214,7 @@ define_messages! {
 pub fn format_timer_finished_event(mins: u32, lang: ResolvedLang) -> TimerCompletionEvent {
     let subtitle = match lang {
         ResolvedLang::En => format!("{mins}m Countdown"),
-        ResolvedLang::Ja => format!("{mins}分カウントダウン"),
+        ResolvedLang::Ja => format!("{mins} 分タイマー"),
     };
     TimerCompletionEvent {
         title: NotchMsg::NotifTimerFinishedTitle.text(lang).to_string(),
@@ -236,7 +236,7 @@ pub fn format_pomodoro_complete_event(
         ),
         ResolvedLang::Ja => (
             format!("ポモドーロ #{completed_count} 完了"),
-            format!("集中セッション完了！ {break_mins}分の休憩を始められます。"),
+            format!("作業セッションが完了しました。{break_mins} 分の休憩を始められます。"),
         ),
     };
     TimerCompletionEvent {
@@ -259,7 +259,7 @@ pub fn format_break_finished_event(
         ),
         ResolvedLang::Ja => (
             format!("{finished_label} 終了"),
-            format!("休憩終了。次の集中セッション（{focus_mins}分）を始めましょう。"),
+            format!("休憩が終わりました。次の作業セッション（{focus_mins} 分）を始められます。"),
         ),
     };
     TimerCompletionEvent {
@@ -279,7 +279,7 @@ pub fn format_low_battery_paused_event(pct: u32, lang: ResolvedLang) -> TimerCom
         ),
         ResolvedLang::Ja => (
             format!("バッテリー残量 {pct}%"),
-            format!("バッテリー残量が {pct}% 以下のためスリープ防止を自動解除しました。"),
+            format!("バッテリー残量が {pct}% 以下になったため、スリープ防止を自動で停止しました。"),
         ),
     };
     TimerCompletionEvent {
@@ -314,7 +314,7 @@ pub fn format_header_tab_all(count: usize, lang: ResolvedLang) -> String {
 pub fn format_header_tab_paused(count: usize, lang: ResolvedLang) -> String {
     match lang {
         ResolvedLang::En => format!("Paused ({count})"),
-        ResolvedLang::Ja => format!("停止 ({count})"),
+        ResolvedLang::Ja => format!("停止中 ({count})"),
     }
 }
 
@@ -326,10 +326,10 @@ pub fn format_header_tab_media_count(count: usize, lang: ResolvedLang) -> String
 }
 
 pub fn format_header_tab_shelf(count: usize, lang: ResolvedLang) -> String {
-    if count > 0 {
-        format!("{} ({count})", NotchMsg::TabShelf.text(lang))
-    } else {
-        NotchMsg::TabShelf.text(lang).to_string()
+    match (lang, count) {
+        (ResolvedLang::En, c) if c > 0 => format!("{} ({c})", NotchMsg::TabShelf.text(lang)),
+        (ResolvedLang::Ja, c) if c > 0 => format!("保管 ({c})"),
+        _ => NotchMsg::TabShelf.text(lang).to_string(),
     }
 }
 
@@ -340,7 +340,7 @@ pub fn format_list_paused_subtitle(app_name: &str, lang: ResolvedLang) -> String
 pub fn format_trigger_apps_count(count: usize, lang: ResolvedLang) -> String {
     match lang {
         ResolvedLang::En => format!("Apps ({count})"),
-        ResolvedLang::Ja => format!("連動 ({count})"),
+        ResolvedLang::Ja => format!("アプリ連動 ({count})"),
     }
 }
 
@@ -351,7 +351,7 @@ pub fn format_awake_header_on_tooltip(
 ) -> String {
     match lang {
         ResolvedLang::En => format!("Keep Awake ON ({dur_desc}) · {summary} — Click to toggle"),
-        ResolvedLang::Ja => format!("スリープ防止 ON ({dur_desc}) · {summary} — クリックで切替"),
+        ResolvedLang::Ja => format!("スリープ防止: オン（{dur_desc} · {summary} / クリックで切り替え）"),
     }
 }
 

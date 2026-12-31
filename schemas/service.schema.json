@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tachyonhub.local/schemas/service-v1.json",
+  "title": "TachyonHub Declarative Service Drop-in (v1)",
+  "description": "Drop one or more regular *.json files into ~/.config/tachyon-hub/services.d/ to declare local dev servers, MCP servers, cron schedules, or one-shot commands.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ServiceDef"
+    },
+    {
+      "type": "object",
+      "required": ["services"],
+      "properties": {
+        "$schema": { "type": "string" },
+        "schemaVersion": {
+          "type": "string",
+          "const": "tachyonhub.service/v1"
+        },
+        "services": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ServiceDef" }
+        }
+      },
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "ServiceDef": {
+      "type": "object",
+      "required": ["id", "title", "kind", "command"],
+      "properties": {
+        "$schema": { "type": "string" },
+        "schemaVersion": {
+          "type": "string",
+          "const": "tachyonhub.service/v1"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "description": "Stable lowercase slug identifying this service."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "default": ""
+        },
+        "icon": {
+          "type": "string",
+          "default": ""
+        },
+        "icon_path": {
+          "type": ["string", "null"],
+          "description": "Optional local icon file (.svg, .png, .jpg, .webp, .icns, .app)."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["one_shot", "server", "mcp", "cron"]
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cwd": {
+          "type": ["string", "null"]
+        },
+        "env": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [{ "type": "string" }, { "type": "string" }],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "port": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "health_path": {
+          "type": ["string", "null"],
+          "description": "Loopback HTTP health path (e.g. '/health')."
+        },
+        "mcp_transport": {
+          "type": ["string", "null"],
+          "enum": ["stdio", "loopback_http", null]
+        },
+        "mcp_endpoint_path": {
+          "type": ["string", "null"],
+          "description": "Loopback Streamable HTTP MCP endpoint path (default '/mcp')."
+        },
+        "cron_expr": {
+          "type": ["string", "null"],
+          "description": "5-field cron expression or @hourly/@daily/@weekly/@monthly."
+        },
+        "cron_enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "keep_alive_on_quit": {
+          "type": "boolean",
+          "default": false
+        },
+        "gateway_expose": {
+          "type": "string",
+          "enum": ["off", "lazy", "direct"],
+          "default": "off"
+        },
+        "standby": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    }
+  }
+}

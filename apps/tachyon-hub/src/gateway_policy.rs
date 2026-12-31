@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::config::{AgentApiConfig, AgentProfile, config_dir};
+use crate::config::{AgentApiConfig, AgentProfile, config_dir, policies_dropin_dir};
 use crate::icons::validate_local_icon_path;
 use crate::mcp_polyfill::{
     DEFAULT_MAX_CONCURRENT_TASKS, DEFAULT_MAX_ICON_BYTES, DEFAULT_MAX_LIFT_BYTES,
@@ -1711,6 +1711,111 @@ fn derive_allowed_mcp_jobs(rules: &[AclRule]) -> Vec<String> {
     }
 }
 
+/// Report from loading drop-in gateway ACL policy fragments in `policies.d/*.json`.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Default)]
+pub struct PoliciesDropInReport {
+    pub documents: Vec<(PathBuf, GatewayPolicyDocument)>,
+    pub errors: Vec<String>,
+}
+
+/// Load and validate all regular `*.json` drop-in gateway policy fragments in `dir`
+/// sorted lexicographically by file name. Rejects symlinks and invalid documents.
+#[allow(dead_code)]
+pub fn load_policies_dropin_dir(dir: &Path) -> PoliciesDropInReport {
+    let mut report = PoliciesDropInReport::default();
+    let Ok(meta) = fs::symlink_metadata(dir) else {
+        return report;
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        report.errors.push(format!(
+            "{}: refusing symlinked or non-directory policies.d",
+            dir.display()
+        ));
+        return report;
+    }
+
+    let Ok(entries) = fs::read_dir(dir) else {
+        return report;
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|ent| ent.path()))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| !n.starts_with('.') && n.ends_with(".json"))
+        })
+        .collect();
+    paths.sort();
+
+    for path in paths {
+        match read_regular_file_no_symlink(&path) {
+            Ok(Some(raw)) => {
+                let parsed = parse_and_validate_policy_text(&raw, &[]);
+                if parsed.valid {
+                    if let Some(doc) = parsed.document {
+                        report.documents.push((path, doc));
+                    }
+                } else {
+                    let errs: Vec<String> = parsed
+                        .diagnostics
+                        .iter()
+                        .filter(|d| d.severity == DiagnosticSeverity::Error)
+                        .map(|d| format!("{} ({})", d.message, d.path))
+                        .collect();
+                    report
+                        .errors
+                        .push(format!("{}: {}", path.display(), errs.join("; ")));
+                }
+            }
+            Ok(None) => {}
+            Err(e) => {
+                report.errors.push(format!("{}: {e}", path.display()));
+            }
+        }
+    }
+
+    report
+}
+
+/// Merge drop-in policy overlays onto `base` while strictly preserving fail-closed IAM
+/// invariants (defaults stay `deny`, explicit `deny` rules accumulate and always override
+/// `allow` rules, and `enabled: false` disables a client even if another file enables it).
+#[allow(dead_code)]
+pub fn merge_gateway_policies(
+    mut base: GatewayPolicyDocument,
+    overlays: &[GatewayPolicyDocument],
+) -> GatewayPolicyDocument {
+    for overlay in overlays {
+        if overlay.gateway_enabled {
+            base.gateway_enabled = true;
+        }
+        for (slug, overlay_client) in &overlay.clients {
+            if let Some(existing) = base.clients.get_mut(slug) {
+                existing.enabled = existing.enabled && overlay_client.enabled;
+                existing.allow_native_tools =
+                    existing.allow_native_tools && overlay_client.allow_native_tools;
+                existing.allow_gateway_tools =
+                    existing.allow_gateway_tools && overlay_client.allow_gateway_tools;
+                if existing.icon.trim().is_empty() && !overlay_client.icon.trim().is_empty() {
+                    existing.icon = overlay_client.icon.clone();
+                }
+                if existing.icon_path.is_none() {
+                    existing.icon_path = overlay_client.icon_path.clone();
+                }
+                for rule in &overlay_client.rules {
+                    if !existing.rules.contains(rule) {
+                        existing.rules.push(rule.clone());
+                    }
+                }
+            } else {
+                base.clients.insert(slug.clone(), overlay_client.clone());
+            }
+        }
+    }
+    base
+}
+
 /// Load the effective `GatewayPolicyDocument` from `policy_path` if it exists and passes strict
 /// parsing + semantic validation; otherwise safely derive it from `cfg`.
 #[allow(dead_code)]
@@ -1728,10 +1833,19 @@ pub fn load_effective_policy_from(
 }
 
 /// Load the effective `GatewayPolicyDocument` from `~/.config/tachyon-hub/gateway-policy.json`
+/// merged with any valid drop-in fragments in `~/.config/tachyon-hub/policies.d/*.json`
 /// (falling back to `cfg` when missing or invalid).
 #[allow(dead_code)]
 pub fn load_effective_policy(cfg: &AgentApiConfig) -> GatewayPolicyDocument {
-    load_effective_policy_from(&gateway_policy_path(), cfg)
+    let base = load_effective_policy_from(&gateway_policy_path(), cfg);
+    let dropins = load_policies_dropin_dir(&policies_dropin_dir());
+    if dropins.documents.is_empty() {
+        base
+    } else {
+        let overlays: Vec<GatewayPolicyDocument> =
+            dropins.documents.into_iter().map(|(_, doc)| doc).collect();
+        merge_gateway_policies(base, &overlays)
+    }
 }
 
 /// Validate, write `gateway-policy.schema.json` alongside `policy_path`, and atomically persist
@@ -3231,5 +3345,56 @@ mod tests {
         assert!(save_gateway_policy_to(&policy_path, &bad_doc).is_err());
         assert!(!policy_path.exists());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn policies_dropin_merge_preserves_fail_closed_deny_precedence() {
+        let base_json = r#"{
+            "schemaVersion": "tachyonhub.gateway.policy/v1",
+            "gatewayEnabled": true,
+            "clients": {
+                "codex": {
+                    "enabled": true,
+                    "allowNativeTools": true,
+                    "allowGatewayTools": true,
+                    "rules": [
+                        { "effect": "allow", "service": "db-mcp", "tools": ["*"] }
+                    ]
+                }
+            }
+        }"#;
+        let overlay_json = r#"{
+            "schemaVersion": "tachyonhub.gateway.policy/v1",
+            "gatewayEnabled": true,
+            "clients": {
+                "codex": {
+                    "enabled": true,
+                    "allowNativeTools": true,
+                    "allowGatewayTools": true,
+                    "rules": [
+                        { "effect": "deny", "service": "db-mcp", "tools": ["drop_*"] }
+                    ]
+                },
+                "claude-code": {
+                    "enabled": true,
+                    "allowNativeTools": true,
+                    "allowGatewayTools": true,
+                    "rules": [
+                        { "effect": "allow", "service": "demo-mcp", "tools": ["mac_clock"] }
+                    ]
+                }
+            }
+        }"#;
+
+        let base = parse_and_validate_policy_text(base_json, &[]).document.unwrap();
+        let overlay = parse_and_validate_policy_text(overlay_json, &[]).document.unwrap();
+        let merged = merge_gateway_policies(base, &[overlay]);
+
+        assert!(merged.clients.contains_key("codex"));
+        assert!(merged.clients.contains_key("claude-code"));
+        let allow_res = evaluate_tool_access(&merged, Some("codex"), "db-mcp", "lazy", "select_rows");
+        assert!(allow_res.is_allowed());
+        let deny_res = evaluate_tool_access(&merged, Some("codex"), "db-mcp", "lazy", "drop_table");
+        assert!(!deny_res.is_allowed());
     }
 }

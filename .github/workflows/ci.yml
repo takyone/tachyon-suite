@@ -121,3 +121,16 @@ jobs:
 
       - name: Verify zero-telemetry & Mach-O linkage
         run: ./scripts/verify_no_telemetry.sh --workspace --require-binary
+
+  lint-ja:
+    name: Japanese Docs & UI Terminology Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run textlint (technical-writing + ai-writing + prh) & UI terminology audit
+        run: ./scripts/lint-ja.sh

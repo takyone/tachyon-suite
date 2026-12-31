@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../schemas/service.schema.json",
+  "schemaVersion": "tachyonhub.service/v1",
+  "services": [
+    {
+      "id": "example-mcp-stdio",
+      "title": "Example Local MCP (Stdio)",
+      "description": "Declarative MCP server drop-in exposed lazily through TachyonHub Gateway",
+      "icon": "🔌",
+      "kind": "mcp",
+      "command": "/Users/you/.local/bin/my-local-mcp --stdio",
+      "mcp_transport": "stdio",
+      "gateway_expose": "lazy",
+      "standby": false
+    }
+  ]
+}

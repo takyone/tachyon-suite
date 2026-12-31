@@ -12,10 +12,10 @@ define_messages! {
         MasterVolumeFixed => ("Master Volume (Fixed Output)", "マスター音量（固定出力）"),
         Fixed => ("Fixed", "固定"),
         Muted => ("Muted", "ミュート"),
-        MuteSystemTooltip => ("Mute / Unmute System Output", "システム出力のミュート切替"),
+        MuteSystemTooltip => ("Mute / Unmute System Output", "システム出力のミュートを切り替え"),
         MasterSliderTooltip => (
             "Adjust system Master Volume (0–100%). Drag or scroll.",
-            "システム全体のマスター音量（0〜100%）を調整。ドラッグまたはスクロール。"
+            "システム全体のマスター音量（0〜100%）をドラッグやスクロールで調整します。"
         ),
 
         Apps => ("Apps", "アプリ"),
@@ -28,35 +28,35 @@ define_messages! {
         Recent => ("Recent", "最近"),
         PlayedRecentlyTooltip => ("Played audio recently", "最近音声を再生しました"),
         MuteToggleTooltip => ("Mute / Unmute", "ミュート / 解除"),
-        ToggleMuteAccessibility => ("Toggle Mute", "ミュート切替"),
+        ToggleMuteAccessibility => ("Toggle Mute", "ミュートを切り替え"),
         AppSliderTooltip => (
             "Drag or scroll to adjust (0–150%). Double-click for 100%.",
-            "ドラッグまたはスクロールで調整（0〜150%）。ダブルクリックで100%。"
+            "ドラッグやスクロールで音量を調整します（0〜150%）。ダブルクリックで 100% に戻ります。"
         ),
 
         Permissions => ("Permissions", "権限"),
         PermBanner => (
             "⚠ System Audio Permission — Open Settings →",
-            "⚠ システム音声収録の権限 — 設定を開く →"
+            "⚠ システムオーディオ録音の権限 — システム設定を開く →"
         ),
         PermMenuSilenced => (
             "⚠ System Audio Recording — Open Settings…",
-            "⚠ システム音声収録 — 設定を開く…"
+            "⚠ システムオーディオ録音 — システム設定を開く…"
         ),
         PermMenuActive => (
             "✓ System Audio Recording — Active (Open Settings…)",
-            "✓ システム音声収録 — 有効（設定を開く…）"
+            "✓ システムオーディオ録音 — 有効（システム設定を開く…）"
         ),
         PermMenuIdle => (
             "→ System Audio Recording (Per-App Tap) — Open Settings…",
-            "→ システム音声収録（アプリ別音量）— 設定を開く…"
+            "→ システムオーディオ録音（アプリ別音量）— システム設定を開く…"
         ),
-        FooterPermRequired => ("Audio permission required", "音声収録の権限が必要です"),
+        FooterPermRequired => ("Audio permission required", "システムオーディオ録音の権限が必要です"),
 
         FooterIdle => ("Idle · 0% overhead", "待機中 · 負荷 0%"),
         Reset => ("Reset", "リセット"),
         ResetAllMenu => ("Reset All Apps to 100%", "すべてのアプリを 100% にリセット"),
-        ResetAllTooltip => ("Reset all apps to 100%", "すべてのアプリを 100% にリセット"),
+        ResetAllTooltip => ("Reset all apps to 100%", "すべてのアプリの音量を 100% にリセットします。"),
 
         Language => ("Language", "言語"),
         LanguageSystem => ("System", "システム"),

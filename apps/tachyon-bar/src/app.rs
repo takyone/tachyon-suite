@@ -316,6 +316,19 @@ define_class!(
         #[unsafe(method(onOpenBulkPickerClicked:))]
         fn on_open_bulk_picker_clicked(&self, _sender: Option<&NSObject>) {
             let mtm = MainThreadMarker::from(self);
+            if !self.ivars().native_hider.borrow().has_access() {
+                self.close_floating_panel(mtm);
+                let granted = self.ivars().native_hider.borrow_mut().request_access(mtm);
+                if !granted {
+                    self.open_floating_panel(mtm);
+                    return;
+                }
+                if self.ivars().config.borrow().auto_hide_new_apps {
+                    self.seed_known_apps_if_empty();
+                    self.ensure_plist_watcher_started();
+                }
+            }
+
             self.ivars().bulk_picker_open.set(true);
             self.ivars().bulk_dirty.set(false);
 
@@ -371,6 +384,14 @@ define_class!(
         #[unsafe(method(onBulkHideAllClicked:))]
         fn on_bulk_hide_all_clicked(&self, _sender: Option<&NSObject>) {
             let mtm = MainThreadMarker::from(self);
+            if !self.ivars().native_hider.borrow().has_access() {
+                self.close_floating_panel(mtm);
+                let granted = self.ivars().native_hider.borrow_mut().request_access(mtm);
+                if !granted {
+                    self.open_floating_panel(mtm);
+                    return;
+                }
+            }
             if self.ivars().bulk_picker_open.get() {
                 {
                     let mut items = self.ivars().manageable_items.borrow_mut();
@@ -407,6 +428,14 @@ define_class!(
         #[unsafe(method(onBulkShowAllClicked:))]
         fn on_bulk_show_all_clicked(&self, _sender: Option<&NSObject>) {
             let mtm = MainThreadMarker::from(self);
+            if !self.ivars().native_hider.borrow().has_access() {
+                self.close_floating_panel(mtm);
+                let granted = self.ivars().native_hider.borrow_mut().request_access(mtm);
+                if !granted {
+                    self.open_floating_panel(mtm);
+                    return;
+                }
+            }
             if self.ivars().bulk_picker_open.get() {
                 {
                     let mut items = self.ivars().manageable_items.borrow_mut();
@@ -593,6 +622,16 @@ define_class!(
             let mtm = MainThreadMarker::from(self);
             let _ = tachyon_i18n::init_from_disk();
             self.refresh_localized_ui(mtm);
+        }
+
+        #[unsafe(method(onCheckForUpdates:))]
+        fn on_check_for_updates(&self, _sender: Option<&NSObject>) {
+            let mtm = MainThreadMarker::from(self);
+            tachyon_ui::present_update_check_dialog(
+                mtm,
+                tachyon_core::paths::TachyonApp::Bar,
+                env!("CARGO_PKG_VERSION"),
+            );
         }
 
         #[unsafe(method(onQuit:))]
@@ -1597,6 +1636,17 @@ impl TachyonBarController {
 
         menu.addItem(&NSMenuItem::separatorItem(mtm));
 
+        let upd_mi = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc(),
+                &NSString::from_str(CommonMsg::CheckForUpdates.t()),
+                Some(sel!(onCheckForUpdates:)),
+                &NSString::from_str(""),
+            )
+        };
+        unsafe { upd_mi.setTarget(Some(self)) };
+        menu.addItem(&upd_mi);
+
         let quit_mi = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc(),
@@ -1617,80 +1667,65 @@ impl TachyonBarController {
 }
 
 /// Custom Retina-crisp macOS template vector icon for TachyonBar:
-/// - Closed (`filled = false`): airy geometric quill outline
-/// - Open   (`filled = true`):  solid silhouette with negative-space center rachis
+/// - Closed (`filled = false`): sleek horizontal pill capsule with 3 status dots + right chevron
+/// - Open   (`filled = true`):  solid capsule with crisp negative-space dots + downward chevron
 fn make_tachyon_menubar_icon(filled: bool) -> Retained<NSImage> {
-    let size = CGSize::new(18.0, 18.0);
+    let size = CGSize::new(20.0, 18.0);
     let handler = RcBlock::new(move |_dst: CGRect| -> objc2::runtime::Bool {
-        let body = NSBezierPath::bezierPath();
-        body.moveToPoint(CGPoint::new(4.3, 4.5));
-        body.curveToPoint_controlPoint1_controlPoint2(
-            CGPoint::new(9.8, 14.0),
-            CGPoint::new(3.7, 8.8),
-            CGPoint::new(6.1, 12.6),
+        let capsule_rect = CGRect::new(CGPoint::new(1.5, 4.0), CGSize::new(17.0, 10.0));
+        let capsule = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+            capsule_rect,
+            5.0,
+            5.0,
         );
-        body.lineToPoint(CGPoint::new(9.9, 11.4));
-        body.lineToPoint(CGPoint::new(11.8, 14.8));
-        body.curveToPoint_controlPoint1_controlPoint2(
-            CGPoint::new(16.0, 15.8),
-            CGPoint::new(13.3, 15.5),
-            CGPoint::new(14.8, 15.9),
-        );
-        body.curveToPoint_controlPoint1_controlPoint2(
-            CGPoint::new(13.1, 7.7),
-            CGPoint::new(16.0, 12.5),
-            CGPoint::new(15.0, 9.7),
-        );
-        body.curveToPoint_controlPoint1_controlPoint2(
-            CGPoint::new(4.3, 4.5),
-            CGPoint::new(10.9, 5.4),
-            CGPoint::new(7.7, 4.3),
-        );
-        body.closePath();
+
+        let dot_centers = [5.1_f64, 8.0_f64, 10.9_f64];
+        let dot_r = 1.05_f64;
+
+        let chevron = NSBezierPath::bezierPath();
+        if filled {
+            // Downward chevron (bar open)
+            chevron.moveToPoint(CGPoint::new(13.3, 10.1));
+            chevron.lineToPoint(CGPoint::new(15.1, 7.9));
+            chevron.lineToPoint(CGPoint::new(16.9, 10.1));
+        } else {
+            // Forward chevron (bar stowed)
+            chevron.moveToPoint(CGPoint::new(13.9, 11.1));
+            chevron.lineToPoint(CGPoint::new(16.1, 9.0));
+            chevron.lineToPoint(CGPoint::new(13.9, 6.9));
+        }
+        chevron.setLineWidth(1.35);
+        chevron.setLineCapStyle(NSLineCapStyle::Round);
+        chevron.setLineJoinStyle(NSLineJoinStyle::Round);
 
         NSColor::blackColor().setStroke();
         NSColor::blackColor().setFill();
 
         if filled {
-            body.fill();
-
-            let tail = NSBezierPath::bezierPath();
-            tail.moveToPoint(CGPoint::new(2.0, 2.1));
-            tail.lineToPoint(CGPoint::new(5.0, 5.1));
-            tail.setLineWidth(1.55);
-            tail.setLineCapStyle(NSLineCapStyle::Round);
-            tail.stroke();
-
-            let inner_spine = NSBezierPath::bezierPath();
-            inner_spine.moveToPoint(CGPoint::new(5.5, 5.6));
-            inner_spine.curveToPoint_controlPoint1_controlPoint2(
-                CGPoint::new(12.9, 12.8),
-                CGPoint::new(7.9, 7.9),
-                CGPoint::new(10.5, 10.5),
-            );
-            inner_spine.setLineWidth(1.15);
-            inner_spine.setLineCapStyle(NSLineCapStyle::Round);
+            capsule.fill();
             if let Some(ctx) = NSGraphicsContext::currentContext() {
                 ctx.setCompositingOperation(NSCompositingOperation::DestinationOut);
-                inner_spine.stroke();
+                for &cx in &dot_centers {
+                    let dot = NSBezierPath::bezierPathWithOvalInRect(CGRect::new(
+                        CGPoint::new(cx - dot_r, 9.0 - dot_r),
+                        CGSize::new(dot_r * 2.0, dot_r * 2.0),
+                    ));
+                    dot.fill();
+                }
+                chevron.stroke();
                 ctx.setCompositingOperation(NSCompositingOperation::SourceOver);
             }
         } else {
-            body.setLineWidth(1.4);
-            body.setLineJoinStyle(NSLineJoinStyle::Round);
-            body.setLineCapStyle(NSLineCapStyle::Round);
-            body.stroke();
-
-            let stem = NSBezierPath::bezierPath();
-            stem.moveToPoint(CGPoint::new(2.0, 2.1));
-            stem.curveToPoint_controlPoint1_controlPoint2(
-                CGPoint::new(12.5, 12.5),
-                CGPoint::new(5.4, 5.4),
-                CGPoint::new(9.2, 9.2),
-            );
-            stem.setLineWidth(1.3);
-            stem.setLineCapStyle(NSLineCapStyle::Round);
-            stem.stroke();
+            capsule.setLineWidth(1.35);
+            capsule.stroke();
+            for &cx in &dot_centers {
+                let dot = NSBezierPath::bezierPathWithOvalInRect(CGRect::new(
+                    CGPoint::new(cx - dot_r, 9.0 - dot_r),
+                    CGSize::new(dot_r * 2.0, dot_r * 2.0),
+                ));
+                dot.fill();
+            }
+            chevron.stroke();
         }
 
         objc2::runtime::Bool::YES

@@ -1,0 +1,14 @@
+{
+  "$schema": "../../../schemas/service.schema.json",
+  "schemaVersion": "tachyonhub.service/v1",
+  "id": "example-local-api",
+  "title": "Example Local API",
+  "description": "Drop-in local development server managed by TachyonHub (loopback-only health probe)",
+  "icon": "🚀",
+  "kind": "server",
+  "command": "python3 -m http.server 8787 --bind 127.0.0.1",
+  "cwd": "~/workspace/my-app",
+  "port": 8787,
+  "health_path": "/",
+  "keep_alive_on_quit": false
+}

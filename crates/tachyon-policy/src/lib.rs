@@ -14,6 +14,7 @@ pub mod network;
 pub mod secrets;
 pub mod system_guards;
 pub mod tasks;
+pub mod updates;
 
 #[cfg(verus_only)]
 pub mod verus_specs;
@@ -41,4 +42,9 @@ pub use system_guards::{
 pub use tasks::{
     MAX_TASK_TTL_MS, MIN_TASK_TTL_MS, TaskLifecycleState, can_spawn_task, can_transition_task,
     clamp_task_ttl_ms, eviction_needed, is_terminal_state,
+};
+pub use updates::{
+    GITHUB_RELEASES_API_URL, GITHUB_RELEASES_WEB_PREFIX, SimpleSemVer, is_update_available,
+    is_update_check_permitted, parse_app_release_tag, parse_semver_tag, validate_release_api_url,
+    validate_release_page_url,
 };

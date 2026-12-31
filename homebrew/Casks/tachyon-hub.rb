@@ -5,7 +5,7 @@ cask "tachyon-hub" do
   url "https://github.com/takyone/tachyon-suite/releases/download/v#{version}/TachyonHub-#{version}-arm64.zip"
   name "TachyonHub"
   desc "Local-first macOS launcher, activity switcher, disk/screenshot tool, and Agent-First MCP hub"
-  homepage "https://github.com/takyone/tachyon-suite"
+  homepage "https://github.com/takyone/tachyon-suite/tree/main/apps/tachyon-hub"
 
   depends_on macos: :sonoma
   depends_on arch: :arm64

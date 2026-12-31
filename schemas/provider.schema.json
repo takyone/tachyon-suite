@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tachyonhub.local/schemas/provider-v1.json",
+  "title": "TachyonHub External Activity Provider Snapshot (v1)",
+  "description": "Write an atomic JSON file to ~/.config/tachyon-hub/providers/<provider>.json to surface live sessions or threads in TachyonHub Context / Activity.",
+  "type": "object",
+  "required": ["provider", "items"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "protocol": {
+      "type": "string",
+      "enum": [
+        "tachyonhub.provider/v1",
+        "featherhub.provider/v1",
+        "feathercast.provider/v1"
+      ],
+      "default": "tachyonhub.provider/v1"
+    },
+    "provider": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "prefix": {
+          "type": ["string", "null"],
+          "maxLength": 16
+        },
+        "bundle_id": {
+          "type": ["string", "null"]
+        },
+        "updated_at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ttl_secs": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 300
+        }
+      }
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "subtitle": { "type": "string", "default": "", "maxLength": 300 },
+          "keywords": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "badge": { "type": ["string", "null"] },
+          "agent_visibility": {
+            "type": "string",
+            "enum": ["default", "hidden", "redacted"],
+            "default": "default"
+          },
+          "state": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["attention", "active", "idle", "done", "archived"]
+              },
+              "label": { "type": ["string", "null"] },
+              "active": { "type": "boolean" },
+              "updated_at": { "type": ["integer", "null"] }
+            }
+          },
+          "updated_at": { "type": ["integer", "null"] }
+        }
+      }
+    }
+  }
+}

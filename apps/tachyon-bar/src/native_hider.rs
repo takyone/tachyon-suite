@@ -437,7 +437,7 @@ impl NativeHider {
     pub fn has_access(&self) -> bool {
         if let Some(ref url) = self.granted_url {
             if let Some(p) = url.path() {
-                if fs::metadata(p.to_string()).is_ok() {
+                if fs::read(p.to_string()).is_ok() {
                     return true;
                 }
             }
@@ -490,8 +490,21 @@ impl NativeHider {
 
         if let Some(url) = url_opt {
             let started = unsafe { url.startAccessingSecurityScopedResource() };
-            self.access_started = started;
-            self.granted_url = Some(url);
+            let readable = url
+                .path()
+                .is_some_and(|p| fs::read(p.to_string()).is_ok());
+            if readable {
+                self.access_started = started;
+                self.granted_url = Some(url);
+            } else {
+                if started {
+                    unsafe { url.stopAccessingSecurityScopedResource() };
+                }
+                // Discard stale bookmark from a different Bundle ID (e.g. migrated FeatherBar).
+                let _ = fs::remove_file(&bm_path);
+                self.access_started = false;
+                self.granted_url = None;
+            }
         }
     }
 

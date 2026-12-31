@@ -463,4 +463,54 @@ pub fn verified_effective_volume_pct(raw_pct: u32, muted: bool) -> (effective: u
     }
 }
 
+// ============================================================================
+// 7. SemVer Ordering & Explicit-Trigger Update Check Gate
+// ============================================================================
+
+#[derive(PartialEq, Eq)]
+pub struct VerifiedSemVer {
+    pub major: u32,
+    pub minor: u32,
+    pub patch: u32,
+}
+
+pub open spec fn spec_semver_lt(a: VerifiedSemVer, b: VerifiedSemVer) -> bool {
+    (a.major < b.major)
+        || (a.major == b.major && a.minor < b.minor)
+        || (a.major == b.major && a.minor == b.minor && a.patch < b.patch)
+}
+
+pub fn verified_is_update_available(
+    current: VerifiedSemVer,
+    latest: VerifiedSemVer,
+) -> (available: bool)
+    ensures
+        available == spec_semver_lt(current, latest),
+        current == latest ==> !available,
+{
+    if latest.major != current.major {
+        latest.major > current.major
+    } else if latest.minor != current.minor {
+        latest.minor > current.minor
+    } else {
+        latest.patch > current.patch
+    }
+}
+
+pub fn verified_is_update_check_permitted(explicit_user_trigger: bool) -> (permitted: bool)
+    ensures
+        !explicit_user_trigger ==> !permitted,
+        permitted == explicit_user_trigger,
+{
+    explicit_user_trigger
+}
+
+pub proof fn lemma_semver_strict_order(a: VerifiedSemVer, b: VerifiedSemVer, c: VerifiedSemVer)
+    ensures
+        !spec_semver_lt(a, a),
+        spec_semver_lt(a, b) ==> !spec_semver_lt(b, a),
+        (spec_semver_lt(a, b) && spec_semver_lt(b, c)) ==> spec_semver_lt(a, c),
+{
+}
+
 } // verus!

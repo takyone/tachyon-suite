@@ -9,6 +9,7 @@ pub mod ipc_contract;
 pub mod paths;
 pub mod process_names;
 pub mod tcc;
+pub mod updater;
 
 use objc2 as _;
 use objc2_app_kit as _;

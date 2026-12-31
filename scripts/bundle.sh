@@ -98,6 +98,29 @@ read_workspace_version() {
   ' "$ROOT_DIR/Cargo.toml"
 }
 
+read_app_version() {
+  local app="$1"
+  local app_toml="$ROOT_DIR/apps/tachyon-${app}/Cargo.toml"
+  local app_ver=""
+  if [[ -f "$app_toml" ]]; then
+    app_ver="$(awk '
+      /^\[package\]/ { in_pkg = 1; next }
+      /^\[/ { in_pkg = 0 }
+      in_pkg && /^version[[:space:]]*=[[:space:]]*"/ {
+        gsub(/^[^"]*"/, "")
+        gsub(/".*$/, "")
+        print
+        exit
+      }
+    ' "$app_toml")"
+  fi
+  if [[ -n "$app_ver" ]]; then
+    echo "$app_ver"
+  else
+    read_workspace_version
+  fi
+}
+
 VERSION="${VERSION_OVERRIDE:-$(read_workspace_version)}"
 VERSION="${VERSION:-0.1.0}"
 
@@ -207,6 +230,8 @@ bundle_one() {
   local display_name=""
   local bin_name="tachyon-$app"
   local bundle_id="dev.takyone.tachyon-$app"
+  local app_version="${VERSION_OVERRIDE:-$(read_app_version "$app")}"
+  app_version="${app_version:-$VERSION}"
   local min_macos="14.2"
   local extra_plist=""
   local entitlements="$ROOT_DIR/entitlements/tachyon-${app}.plist"
@@ -279,9 +304,9 @@ bundle_one() {
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleVersion</key>
-    <string>${VERSION}</string>
+    <string>${app_version}</string>
     <key>CFBundleShortVersionString</key>
-    <string>${VERSION}</string>
+    <string>${app_version}</string>
     <key>CFBundleExecutable</key>
     <string>${bin_name}</string>
     <key>CFBundlePackageType</key>
