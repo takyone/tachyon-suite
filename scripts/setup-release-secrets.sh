@@ -109,8 +109,14 @@ set_apple_secrets() {
 
   read -r -p "Path to exported Developer ID .p12 file: " p12_path
   p12_path="${p12_path/#\~/$HOME}"
+  p12_path="${p12_path%"${p12_path##*[![:space:]]}"}"
   if [[ ! -f "$p12_path" ]]; then
     echo "Error: .p12 file not found: $p12_path" >&2
+    exit 1
+  fi
+  local p12_b64
+  if ! p12_b64="$(base64 < "$p12_path" | tr -d '\n')" || [[ -z "$p12_b64" ]]; then
+    echo "Error: could not read .p12 file (check macOS Files & Folders permission for Terminal, or move the file out of ~/Downloads): $p12_path" >&2
     exit 1
   fi
 
@@ -125,19 +131,25 @@ set_apple_secrets() {
   read -r -p "App Store Connect Issuer ID (UUID): " issuer_id
   read -r -p "Path to AuthKey_<KeyID>.p8 file: " p8_path
   p8_path="${p8_path/#\~/$HOME}"
+  p8_path="${p8_path%"${p8_path##*[![:space:]]}"}"
   if [[ ! -f "$p8_path" ]]; then
     echo "Error: .p8 file not found: $p8_path" >&2
     exit 1
   fi
+  local p8_content
+  if ! p8_content="$(cat "$p8_path")" || [[ -z "$p8_content" ]]; then
+    echo "Error: could not read .p8 file (check macOS Files & Folders permission for Terminal, or move the file out of ~/Downloads): $p8_path" >&2
+    exit 1
+  fi
 
   echo "==> Uploading 6 APPLE_* secrets to ${REPO}..."
-  base64 < "$p12_path" | tr -d '\n' | gh secret set APPLE_CERT_P12_BASE64 -R "$REPO"
+  printf '%s' "$p12_b64" | gh secret set APPLE_CERT_P12_BASE64 -R "$REPO"
   printf '%s' "$p12_pass" | gh secret set APPLE_CERT_PASSWORD -R "$REPO"
   printf '%s' "$sign_id" | gh secret set APPLE_SIGNING_IDENTITY -R "$REPO"
   printf '%s' "$key_id" | gh secret set APPLE_API_KEY_ID -R "$REPO"
   printf '%s' "$issuer_id" | gh secret set APPLE_API_ISSUER_ID -R "$REPO"
-  gh secret set APPLE_API_PRIVATE_KEY_P8 -R "$REPO" < "$p8_path"
-  unset p12_pass
+  printf '%s\n' "$p8_content" | gh secret set APPLE_API_PRIVATE_KEY_P8 -R "$REPO"
+  unset p12_pass p12_b64 p8_content
 
   echo "✓ Uploaded all 6 APPLE_* signing & notarization secrets."
 }
