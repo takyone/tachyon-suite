@@ -27,12 +27,12 @@
 
 ## The Four Apps
 
-All four apps live in one Rust workspace, share four internal foundation crates (`tachyon-policy`, `tachyon-core`, `tachyon-i18n`, `tachyon-ui`), and stay lightweight together — **23 external Cargo crates total**, native AppKit (`objc2`), release LTO builds, near-zero idle CPU, and built-in **English / 日本語 / System** language switching.
+All four apps live in one Rust workspace, share four internal foundation crates (`tachyon-policy`, `tachyon-core`, `tachyon-i18n`, `tachyon-ui`), and stay lightweight together — **23 external Cargo crates total**, **`6.2 MB` combined across all 4 release binaries**, native AppKit (`objc2`), near-zero idle CPU, and built-in **English / 日本語 / System** language switching. **Every app runs completely standalone**, so you can install just the one(s) you want.
 
 | App | Bundle ID | macOS | CLI | Role |
 |---|---|---|---|---|
-| **TachyonHub** | `dev.takyone.tachyon-hub` | 14.2+ | `tyhub` | Agent-First launcher (`⌘Space`), unified Activity / Disk / Shots / OCR / Tasks / Window / Scripts hub, and local MCP Polyfill Gateway |
-| **TachyonNotch** | `dev.takyone.tachyon-notch` | 14.2+ | — | Compact MacBook Dynamic Notch for Now Playing, companion volume, Keep Awake / Pomodoro / Timer, and File Shelf / AirDrop |
+| **TachyonHub** | `dev.takyone.tachyon-hub` | 14.2+ | `tyhub` | Agent-First launcher (`⌘Space`), 3-domain (`Services` / `Context` / `System`) unified search, Disk / Procs / Shots / Vision OCR / Window hub, and local MCP Polyfill Gateway |
+| **TachyonNotch** | `dev.takyone.tachyon-notch` | 14.2+ | — | Compact MacBook Dynamic Notch for Now Playing, optional TachyonMixer volume sync, Keep Awake / Pomodoro / Timer, and File Shelf / AirDrop |
 | **TachyonBar** | `dev.takyone.tachyon-bar` | 26.0+ (Tahoe) | — | Minimal menu bar organizer with a single toggle icon, frosted floating bar, and pre-write plist backup |
 | **TachyonMixer** | `dev.takyone.tachyon-mixer` | 14.2+ | — | Master & per-app (`0%–150%`) volume mixer built on Apple's Core Audio Process Tap API |
 
@@ -117,8 +117,18 @@ flowchart LR
 
 ### Option 1: Homebrew Tap (Apple Silicon, Developer ID Signed & Notarized)
 
+Each app is published as an independent Cask and runs standalone — install just one app or any combination you like:
+
 ```bash
 brew tap takyone/tap
+
+# Install a single app (example: TachyonHub only, or TachyonNotch only)
+brew install --cask tachyon-hub
+# brew install --cask tachyon-notch
+# brew install --cask tachyon-bar
+# brew install --cask tachyon-mixer
+
+# Or install all four together
 brew install --cask tachyon-hub tachyon-notch tachyon-bar tachyon-mixer
 ```
 
@@ -126,10 +136,11 @@ Installing `tachyon-hub` also links the **`tyhub`** CLI automatically:
 
 ```bash
 tyhub ping
-tyhub overview
+tyhub search "clock" --scope services
+tyhub procs --limit 10
 tyhub disk diagnose
 tyhub activity list --state active --json
-# MCP stdio server command: tyhub --mcp
+# MCP stdio server command: tyhub mcp
 ```
 
 *(Note: `tachyon-bar` requires macOS 26 Tahoe; `tachyon-hub`, `tachyon-notch`, and `tachyon-mixer` run on macOS 14.2 Sonoma or newer.)*
@@ -145,7 +156,10 @@ cd tachyon-suite
 # Run all workspace unit tests
 RUSTFLAGS="-D warnings" cargo test --workspace --locked
 
-# Build, bundle, sign locally, copy to /Applications, and link ~/.local/bin/tyhub
+# Build & install a single app (hub | notch | bar | mixer)
+./scripts/bundle.sh hub --install
+
+# Or build, bundle, sign locally, and install all four apps
 ./scripts/bundle.sh all --install
 ```
 

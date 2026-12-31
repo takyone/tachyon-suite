@@ -27,12 +27,12 @@
 
 ## 4 つのアプリ
 
-4 本すべてのアプリをひとつの Cargo ワークスペースに統合し、共通基盤クレート（`tachyon-policy` / `tachyon-core` / `tachyon-i18n` / `tachyon-ui`）を共有しています。**4 アプリ合計でも外部クレートは 23 個**にとどめ、ネイティブ AppKit（`objc2`）＋ LTO リリースビルド・待機時ほぼゼロ CPU・アプリ内の **英語 / 日本語 / System** 即時切替に対応しています。
+4 本すべてのアプリをひとつの Cargo ワークスペースに統合し、共通基盤クレート（`tachyon-policy` / `tachyon-core` / `tachyon-i18n` / `tachyon-ui`）を共有しています。**4 アプリ合計でも外部クレートは 23 個・リリースバイナリ合計わずか `6.2 MB`**、ネイティブ AppKit（`objc2`）・待機時ほぼゼロ CPU・アプリ内の **英語 / 日本語 / System** 即時切替に対応しています。**各アプリはすべて単体で完結して動作する**ため、必要な 1 アプリだけ入れて使う運用にも対応しています。
 
 | アプリ | Bundle ID | 動作環境 | CLI | 役割 |
 |---|---|---|---|---|
-| **TachyonHub** | `dev.takyone.tachyon-hub` | macOS 14.2+ | `tyhub` | エージェントファーストのランチャー（`⌘Space`）、統合 Activity / Disk / Shots / OCR / Tasks / Window / Scripts、ローカル MCP Polyfill ゲートウェイ |
-| **TachyonNotch** | `dev.takyone.tachyon-notch` | macOS 14.2+ | — | MacBook のノッチに馴染む Now Playing・連携音量操作・Keep Awake / ポモドーロ / タイマー・File Shelf / AirDrop |
+| **TachyonHub** | `dev.takyone.tachyon-hub` | macOS 14.2+ | `tyhub` | エージェントファーストのランチャー（`⌘Space`）、3 ドメイン（`Services` / `Context` / `System`）統合検索、Disk / Procs / Shots / Vision OCR / Window、ローカル MCP Polyfill ゲートウェイ |
+| **TachyonNotch** | `dev.takyone.tachyon-notch` | macOS 14.2+ | — | MacBook のノッチに馴染む Now Playing・任意の TachyonMixer 連携音量操作・Keep Awake / ポモドーロ / タイマー・File Shelf / AirDrop |
 | **TachyonBar** | `dev.takyone.tachyon-bar` | macOS 26.0+ (Tahoe) | — | 1 つのトグルアイコンとすりガラス風フローティングバーで整理するミニマルなメニューバー管理ツール（書込前自動バックアップ付き） |
 | **TachyonMixer** | `dev.takyone.tachyon-mixer` | macOS 14.2+ | — | Apple の Core Audio Process Tap API で動く、仮想ドライバ不要の Master＆アプリ別音量ミキサー（`0%〜150%`） |
 
@@ -117,8 +117,18 @@ flowchart LR
 
 ### 方法 1：Homebrew Tap（Apple Silicon・Apple 公証済み）
 
+各アプリは独立した Cask として配布しており単体で動作します。欲しい 1 アプリだけでも、4 本まとめてでも導入できます：
+
 ```bash
 brew tap takyone/tap
+
+# 必要な 1 アプリだけ入れる例（TachyonHub 単体 / TachyonNotch 単体など）
+brew install --cask tachyon-hub
+# brew install --cask tachyon-notch
+# brew install --cask tachyon-bar
+# brew install --cask tachyon-mixer
+
+# 4 本まとめて入れる場合
 brew install --cask tachyon-hub tachyon-notch tachyon-bar tachyon-mixer
 ```
 
@@ -126,10 +136,11 @@ brew install --cask tachyon-hub tachyon-notch tachyon-bar tachyon-mixer
 
 ```bash
 tyhub ping
-tyhub overview
+tyhub search "clock" --scope services
+tyhub procs --limit 10
 tyhub disk diagnose
 tyhub activity list --state active --json
-# MCP stdio サーバー設定: command "tyhub", args ["--mcp"]
+# MCP stdio サーバー設定: command "tyhub", args ["mcp"]
 ```
 
 ※ `tachyon-bar` は macOS 26 Tahoe 以降、`tachyon-hub` / `tachyon-notch` / `tachyon-mixer` は macOS 14.2 Sonoma 以降に対応しています。
@@ -145,7 +156,10 @@ cd tachyon-suite
 # 全ワークスペースのユニットテストを実行
 RUSTFLAGS="-D warnings" cargo test --workspace --locked
 
-# ビルド・バンドル・ローカル署名・/Applications 配置・~/.local/bin/tyhub リンクを一括実行
+# 1 アプリだけビルド＆インストール（hub | notch | bar | mixer）
+./scripts/bundle.sh hub --install
+
+# 4 アプリすべてを一括ビルド・署名・/Applications 配置・~/.local/bin/tyhub リンク
 ./scripts/bundle.sh all --install
 ```
 
