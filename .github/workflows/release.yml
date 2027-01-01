@@ -88,7 +88,9 @@ jobs:
   build-notarize-release:
     name: Build, Sign, Notarize & Publish macOS arm64
     needs: [preflight-formal]
-    runs-on: macos-15
+    # Cross-compile aarch64-apple-darwin on macos-15-intel to avoid GitHub's
+    # arm64 runner capacity queue cancellations while producing genuine arm64 Mach-O bundles.
+    runs-on: macos-15-intel
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       target_app: ${{ steps.meta.outputs.target_app }}
@@ -204,8 +206,12 @@ jobs:
         run: |
           if [[ "$TARGET_APP" == "all" ]]; then
             cargo build --workspace --release --locked --target aarch64-apple-darwin
+            for b in tachyon-hub tachyon-notch tachyon-bar tachyon-mixer; do
+              file "target/aarch64-apple-darwin/release/$b" | grep -q "arm64"
+            done
           else
             cargo build -p "tachyon-${TARGET_APP}" --release --locked --target aarch64-apple-darwin
+            file "target/aarch64-apple-darwin/release/tachyon-${TARGET_APP}" | grep -q "arm64"
           fi
 
       - name: Verify zero-telemetry & Mach-O linkage
