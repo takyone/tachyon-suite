@@ -2,6 +2,11 @@
 
 All notable changes to Tachyon Suite (`TachyonHub`, `TachyonNotch`, `TachyonBar`, `TachyonMixer`) are documented in this file.
 
+## [hub-v0.1.2-beta.1] - 2026-12-31
+
+### Features & Improvements
+- fix(update): read sibling app versions from Info.plist, trim root READMEs, add AGENTS.md (#3) (`b52dc54`)
+
 ## [hub-v0.1.1] - 2026-12-31
 
 ### Features & Improvements
