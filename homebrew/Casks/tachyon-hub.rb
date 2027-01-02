@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 cask "tachyon-hub" do
-  version "0.1.1"
+  version "0.1.2"
   sha256 :no_check
 
   url "https://github.com/takyone/tachyon-suite/releases/download/hub-v#{version}/TachyonHub-#{version}-arm64.zip"
