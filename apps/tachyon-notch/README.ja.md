@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/TachyonNotch.png" width="96" height="96" alt="TachyonNotch アプリアイコン" />
   <h1>TachyonNotch</h1>
-  <p>Now Playing・スリープ防止・ポモドーロ・File Shelf と AirDrop を MacBook のノッチに収める、Rust とネイティブ AppKit 製の軽量ユーティリティ</p>
+  <p>スリープ防止（AC 接続時の閉じたまま稼働・画面オフ）・タイマー・ポモドーロ・Now Playing・File Shelf と AirDrop を MacBook のノッチに収める、Rust とネイティブ AppKit 製の軽量ツール</p>
   <p>
     <a href="README.md">English</a> · <a href="README.ja.md"><strong>日本語</strong></a> · <a href="../../README.ja.md">Tachyon Suite</a>
   </p>
@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/License-MIT-0f766e?style=flat-square" alt="MIT License" />
   </p>
   <br />
-  <img src="assets/demo.gif" width="680" alt="TachyonNotch デモ：Now Playing・スリープ防止・連携音量操作・File Shelf" />
+  <img src="assets/demo.gif" width="720" alt="TachyonNotch デモ：AC 接続時の閉じたまま稼働・画面オフ・再生操作・AirDrop シェルフ" />
 </div>
 
 <br />
@@ -20,7 +20,7 @@
 > [!NOTE]
 > **TachyonNotch について（100% バイブコーディング）**
 >
-> TachyonNotch は、MacBook での音楽操作・ポモドーロタイマー・一時ファイル受け渡しを心地よく扱うために作った個人用ツールです。コードは 100% バイブコーディング（AI による実装）で書いています。既存の数多くのノッチ系ユーティリティへの敬意を持ちつつ、自分の使い方に合わせて小さくまとめました。
+> TachyonNotch は、MacBook でのスリープ防止・ポモドーロタイマー・音楽操作・一時ファイル受け渡しをノッチから完結させるために作った個人用ツールです。コードは 100% バイブコーディング（AI による実装）で書いています（待機時 RSS 約 39 MB・公開 API のみ・root 権限不要）。既存の数多くのノッチ系ユーティリティへの敬意を持ちつつ、自分の使い方に合わせて小さくまとめました。
 >
 > 単体で完結して動作するため、TachyonNotch だけを導入して使えます。ユニットテストに加え、[`specs/`](../../specs/) の [sTLA+](https://github.com/vjeux/stlaplus) 仕様（`NotchPrivacyAndMediaState.tla` / `NotchAwakeAndScreenOff.tla` / `CommonPermissionsAndNetwork.tla`）、[`crates/tachyon-policy`](../../crates/tachyon-policy) の [Verus](https://github.com/verus-lang/verus)（`pdd-kit`）検証、[`scripts/verify_no_telemetry.sh`](../../scripts/verify_no_telemetry.sh) で状態遷移と境界を確認しています。
 
@@ -30,13 +30,17 @@
 
 <table>
   <tr>
-    <td align="center" width="50%">
-      <img src="assets/preview-media.png" alt="TachyonNotch の展開メディア操作画面" /><br />
-      <sub><b>Now Playing &amp; 連携音量操作</b>：複数ソースの再生操作と TachyonMixer 連携スライダー</sub>
+    <td align="center" width="33%">
+      <img src="assets/preview-awake.png" alt="TachyonNotch のスリープ防止パネル" /><br />
+      <sub><b>スリープ防止 &amp; 画面オフ</b>：閉じたまま稼働 (AC)・画面オフ・残量 20% 停止・アプリ連動</sub>
     </td>
-    <td align="center" width="50%">
+    <td align="center" width="33%">
+      <img src="assets/preview-media.png" alt="TachyonNotch の展開メディア操作画面" /><br />
+      <sub><b>Now Playing &amp; 連携音量</b>：複数ソースの再生操作と TachyonMixer 連携スライダー</sub>
+    </td>
+    <td align="center" width="33%">
       <img src="assets/preview-shelf.png" alt="TachyonNotch の File Shelf と AirDrop 領域" /><br />
-      <sub><b>File Shelf &amp; AirDrop</b>：一時保管シェルフへのドロップと即時 AirDrop 送信</sub>
+      <sub><b>File Shelf &amp; AirDrop</b>：Space をまたぐ一時保管と即時 AirDrop 送信</sub>
     </td>
   </tr>
 </table>
@@ -47,10 +51,10 @@
 
 | 機能 | 内容 |
 |---|---|
-| Now Playing 操作 | Apple Music・Spotify・Safari・Chrome・YouTube / YouTube Music Web App の再生情報表示と操作を、公開 macOS API で提供します。 |
-| スリープ防止と画面オフ | IOKit 電源アサーションで Mac のスリープを防ぎます。画面スリープの許可・画面オフ・閉じたまま稼働 (AC)・残量 20% 以下での自動停止・アプリ連動トリガーを備えます。 |
+| スリープ防止と画面オフ | 公開 IOKit 電源アサーション（root 権限不要）で Mac のスリープを防ぎます。画面スリープの許可・画面オフ・閉じたまま稼働 (AC)・残量 20% 以下での自動停止・ディスク停止防止・アプリ連動トリガーを備えます。 |
 | タイマー & ポモドーロ | カウントダウンタイマーとポモドーロ（作業・小休憩・長休憩）を内蔵します。作業中の自動スリープ防止と完了通知に対応しています。 |
-| File Shelf & AirDrop | ノッチへファイルをドロップして一時保管し、ほかのアプリへそのままドラッグできます。AirDrop 領域へ落とすとすぐに送信できます。 |
+| Now Playing 操作 | Apple Music・Spotify・Safari・Chrome・YouTube / YouTube Music Web App の再生情報表示と操作を公開 API で提供します。シークレットウィンドウでは曲名取得も通信も行いません。 |
+| File Shelf & AirDrop | ノッチへファイルをドロップして一時保管し、ほかの Space やアプリへそのままドラッグできます。AirDrop 領域へ落とすとすぐに送信できます。 |
 | TachyonMixer 連携音量 | [TachyonMixer](../tachyon-mixer/README.ja.md) を併用すると、メディアタブ内でアプリ別音量（`0%〜150%`）を連動操作できます。 |
 | 言語切替 | オプションメニューから English / 日本語 / System を切り替えられます。設定は `~/.config/tachyon/language.json` に保存されます。 |
 
@@ -114,7 +118,7 @@ TachyonNotch は単体で動作します。[TachyonMixer](../tachyon-mixer/READM
 | ショートカット | 動作 |
 |---|---|
 | `Tab` / `⇧Tab` | タブ切り替え（メディア / ツール / シェルフ） |
-| `⌃Tab` / `⌥Tab` | タイマータブ内のサブタブ切替（タイマー / ポモドーロ / スリープ防止） |
+| `⌃Tab` / `⌥Tab` | ツールタブ内のサブタブ切替（タイマー / ポモドーロ / スリープ防止） |
 | `Space` | 再生・一時停止（メディア）、開始・一時停止（タイマー・ポモドーロ）、オン・オフ切替（スリープ防止） |
 | `S` | ポモドーロのフェーズをスキップ |
 | `R` | タイマー・ポモドーロをリセット |

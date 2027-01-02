@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/TachyonBar.png" width="96" height="96" alt="TachyonBar アプリアイコン" />
   <h1>TachyonBar</h1>
-  <p>1 つのトグルアイコンとすりガラス風フローティングバーで整理する、macOS 26 Tahoe 向け軽量メニューバー管理ツール（純粋な Rust &amp; ネイティブ AppKit）</p>
+  <p>隠したメニューバー項目を 1 つのトグルと 1 行フローティングバーから直接操作できる、macOS 26 Tahoe 向け軽量整理ツール（純粋な Rust &amp; ネイティブ AppKit）</p>
   <p>
     <a href="README.md">English</a> · <a href="README.ja.md"><strong>日本語</strong></a> · <a href="../../README.ja.md">Tachyon Suite</a>
   </p>
@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/License-MIT-0f766e?style=flat-square" alt="MIT License" />
   </p>
   <br />
-  <img src="assets/demo.gif" width="680" alt="TachyonBar デモ：単一トグルアイコンとすりガラス風フローティングバー" />
+  <img src="assets/demo.gif" width="720" alt="TachyonBar デモ：単一トグルアイコン・1 行フローティングバー・ドラッグ収納" />
 </div>
 
 <br />
@@ -20,7 +20,7 @@
 > [!NOTE]
 > **TachyonBar について（100% バイブコーディング）**
 >
-> TachyonBar は、macOS 26 Tahoe のメニューバーをすっきり保つために作った小さな個人用ツールです。コードは 100% バイブコーディング（AI による実装）で書いています。長年支持されている既存のメニューバー整理ツールへの敬意を持ちつつ、自分の使い方に合わせてミニマルに組んでいます。
+> TachyonBar は、macOS 26 Tahoe で隠したメニューバーアイコンを、システム設定へ戻らず 1 クリックで呼び出すために作った個人用ツールです。コードは 100% バイブコーディング（AI による実装）で書いています（待機時 RSS 約 32 MB・CPU 0.0%）。長年支持されている既存のメニューバー整理ツールへの敬意を持ちつつ、自分の使い方に合わせて小さく組んでいます。
 >
 > 単体で完結して動作するため、TachyonBar だけを導入して使えます。ユニットテストに加え、[`specs/`](../../specs/) の [sTLA+](https://github.com/vjeux/stlaplus) 仕様（`BarConsentAndBackup.tla` / `CommonPermissionsAndNetwork.tla`）、[`crates/tachyon-policy`](../../crates/tachyon-policy) の [Verus](https://github.com/verus-lang/verus)（`pdd-kit`）検証、[`scripts/verify_no_telemetry.sh`](../../scripts/verify_no_telemetry.sh) で書き込み前バックアップと境界を確認しています。
 
@@ -29,8 +29,8 @@
 ## スクリーンショット
 
 <div align="center">
-  <img src="assets/preview.png" width="680" alt="TachyonBar フローティングバーのプレビュー" /><br />
-  <sub><b>フローティングバー</b>：収納したメニューバーアイコンを必要なときだけ一覧表示し、上にドラッグしていつでも復元</sub>
+  <img src="assets/preview.png" width="720" alt="TachyonBar 1 行フローティングバーから隠した VPN メニューを開く画面" /><br />
+  <sub><b>1 行フローティングバー</b>：収納したメニューバー項目をその場でクリック操作でき、上にドラッグすればいつでも復元</sub>
 </div>
 
 ---
@@ -40,7 +40,7 @@
 | 機能 | 内容 |
 |---|---|
 | macOS 26 ネイティブ切替 | `NSOpenPanel` でユーザーが選択した `group.com.apple.controlcenter.plist` を使い、システム設定と同じ仕組みでアイコンの表示を切り替えます。 |
-| 単一トグル & フローティングバー | メニューバーには 1 つのアイコンだけを置き、クリックすると非表示アプリをまとめたフローティングバーを開きます。 |
+| 単一トグル & 1 行フローティングバー | メニューバーには 1 つのトグルアイコン（`•••›` / `•••⌄`）だけを置き、クリックすると非表示アプリをまとめたフローティングバーを開きます。 |
 | ドラッグでの収納と復元 | メニューバーから `⌘/⌥+下にドラッグ` でフローティングバーへ収納し、バーから上にドラッグして元のメニューバーへ戻せます。 |
 | 一括操作 & 新規アプリ自動収納 | 「隠すアプリを選択…」「すべて隠す」「すべて表示」に加え、新しく追加されたメニューバーアプリだけを自動で隠す設定も備えます。 |
 | 書き込み前バックアップ & コア項目保護 | 初回書き込みの前に `group.com.apple.controlcenter.plist` を自動でバックアップします。時計・コントロールセンター・TachyonBar 自身は常に表示を維持します。 |

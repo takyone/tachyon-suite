@@ -1,8 +1,8 @@
 <div align="center">
   <h1>Tachyon Suite</h1>
-  <p>Four small, lightweight personal macOS utilities written in pure Rust &amp; native AppKit — built to keep everyday macOS work fast, private, and comfortable for both humans and AI agents.</p>
+  <p>Four small, fast personal macOS utilities written in pure Rust &amp; native AppKit — built for everyday desktop tasks and local AI agent workflows, with zero telemetry.</p>
   <p>
-    <a href="README.md"><strong>English</strong></a> · <a href="README.ja.md">日本語</a> · <a href="docs/DEVELOPMENT.md">For Developers</a> · <a href="SECURITY.md">Security</a> · <a href="docs/CONFIG_PROTOCOL.md">Config Protocol</a> · <a href="https://github.com/sponsors/takyone">Sponsor</a>
+    <a href="README.md"><strong>English</strong></a> · <a href="README.ja.md">日本語</a> · <a href="docs/DEVELOPMENT.md">For Developers</a> · <a href="SECURITY.md">Security</a> · <a href="docs/CONFIG_PROTOCOL.md">Config Protocol</a> · <a href="https://bsky.app/profile/takyone.bsky.social">Bluesky</a> · <a href="https://github.com/sponsors/takyone">Sponsor</a>
   </p>
   <p>
     <img src="https://img.shields.io/badge/macOS-14.2%2B%20%7C%20Bar%2026%2B-111827?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.2+ (Bar: macOS 26 Tahoe)" />
@@ -13,7 +13,7 @@
     <img src="https://img.shields.io/badge/License-MIT-0f766e?style=flat-square" alt="MIT License" />
   </p>
   <br />
-  <img src="apps/tachyon-hub/assets/demo.gif" width="760" alt="TachyonHub interactive demo: unified Activity search, Disk Explorer, and Shots editor with offline Vision OCR" />
+  <img src="docs/assets/tachyon-suite-overview.png" width="840" alt="Tachyon Suite overview: TachyonHub launcher and task manager, TachyonNotch keep-awake and media HUD, TachyonBar one-row menu bar drawer, and TachyonMixer per-app volume" />
 </div>
 
 <br />
@@ -21,7 +21,7 @@
 > [!NOTE]
 > **About This Project (100% Vibe-Coded)**
 >
-> Tachyon Suite is a personal collection of four small macOS utilities built so I can enjoy using macOS comfortably every day, written **100% through vibe coding (AI-assisted authoring)**. There are many thoughtful, mature macOS utilities created by dedicated developers and communities; with genuine respect for their work, these apps are simply small personal tools tailored to my own daily habits.
+> Tachyon Suite is a personal collection of four small macOS utilities built to keep everyday macOS work fast and quiet, written **100% through vibe coding (AI-assisted authoring)**. With genuine respect for the many mature macOS utilities created by dedicated developers and communities, these apps are small personal tools shaped around my own daily habits.
 >
 > Every app runs completely standalone (install just the one you want), totals **`6.2 MB` combined** across all four native binaries, and enforces **zero telemetry** backed by formal verification ([sTLA+](https://github.com/vjeux/stlaplus) + [Verus](https://github.com/verus-lang/verus)) and Mach-O binary linkage audits.
 
@@ -29,34 +29,40 @@
 
 ## Meet the Four Apps
 
-All four apps are written in pure Rust + native AppKit (`objc2`) with built-in **English / 日本語 / System** language switching and near-zero idle CPU. Each app installs and updates independently, so you can pick a single tool or run all four together.
+All four apps are written in pure Rust + native AppKit (`objc2`) with built-in **English / 日本語 / System** language switching and near-zero idle CPU. Each app installs and updates independently via Homebrew.
 
 | App | Bundle ID | macOS | What It Solves |
 |---|---|---|---|
-| **[TachyonHub](apps/tachyon-hub/README.md)** (`tyhub` CLI) | `dev.takyone.tachyon-hub` | 14.2+ | **Agent-First launcher (`⌘Space`)**: search apps, browser tabs, windows, dev servers, MCP tools, clipboard, temporary screenshots with offline OCR, and disk usage from one place — and share local MCP/resources safely with any AI agent via `tyhub --mcp`. |
-| **[TachyonNotch](apps/tachyon-notch/README.md)** | `dev.takyone.tachyon-notch` | 14.2+ | **MacBook Notch HUD**: control Now Playing media (with optional TachyonMixer volume sync), run Timers / Pomodoro / Keep Awake (including AC clamshell mode & quick Screen Off), and stage files in a drag-and-drop AirDrop Shelf. |
-| **[TachyonBar](apps/tachyon-bar/README.md)** | `dev.takyone.tachyon-bar` | 26.0+ (Tahoe) | **Minimal menu bar organizer**: tuck cluttered menu bar icons behind a single toggle into a frosted floating bar, backed by automatic pre-write plist backup. |
-| **[TachyonMixer](apps/tachyon-mixer/README.md)** | `dev.takyone.tachyon-mixer` | 14.2+ | **Driverless per-app volume mixer**: adjust Master and per-app (`0%–150%`) volume directly with Apple's native Core Audio Process Tap API — no virtual audio driver required. |
+| **[TachyonHub](apps/tachyon-hub/README.md)** (`tyhub` CLI) | `dev.takyone.tachyon-hub` | 14.2+ | **Keyboard launcher (`⌥Space`) & local MCP hub**: search apps and browser tabs, kill runaway processes (`⌃⇧⎋`), clean disk caches, browse clipboard history, snap windows, take throwaway OCR shots, and unify local MCP servers for AI agents via `tyhub --mcp`. |
+| **[TachyonNotch](apps/tachyon-notch/README.md)** | `dev.takyone.tachyon-notch` | 14.2+ | **MacBook Notch HUD**: keep builds or AI agents running lid-closed on AC power, turn off just the display from the notch, run timers/Pomodoro, control Now Playing media, and drag files onto an AirDrop Shelf. |
+| **[TachyonBar](apps/tachyon-bar/README.md)** | `dev.takyone.tachyon-bar` | 26.0+ (Tahoe) | **Minimal menu bar drawer**: tuck hidden macOS 26 menu bar items behind a single toggle into a one-row frosted floating bar, with automatic pre-write plist backup. |
+| **[TachyonMixer](apps/tachyon-mixer/README.md)** | `dev.takyone.tachyon-mixer` | 14.2+ | **Driverless per-app volume mixer**: adjust Master and per-app (`0%–150%`) volume using Apple's native Core Audio Process Tap API — no virtual audio driver, 0% idle overhead on untouched apps. |
 
 ---
 
-## Gallery
+## Everyday Use Cases
 
-### TachyonHub — Launcher, Disk Explorer & Shots OCR Editor
+- **Switch tabs, kill a hot build, and reclaim disk space from one prompt (`TachyonHub`)**: Hit `⌥Space` to jump straight to a Safari or Chrome tab, press `⌃⇧⎋` to inspect CPU/RAM and kill a runaway `rustc` or `node` process safely, drill down into build caches under `System › Disk`, or pull back a copied snippet from `⇧⌘V`.
+- **Unify local MCP servers across multiple AI agents (`TachyonHub` / `tyhub --mcp`)**: Point Claude Code, Antigravity, Codex, and Gemini CLI to one `tyhub --mcp` entry instead of duplicating configs and API keys. Across 5 local MCP servers (40 tools), `lazy` mode trims initial `tools/list` by **91.7%** (`17,577 B` → `1,453 B`, est. `4,395` → `364` tokens) and cuts shared 3-client RSS by **66.7%** (`205 MB` → `68 MB`). See [TachyonHub MCP Gateway](apps/tachyon-hub/README.md#local-mcp-gateway).
+- **Close the lid while an agent or build keeps running (`TachyonNotch`)**: Enable **Lid Closed (AC)** or click **Screen Off** directly from the notch using public IOKit assertions (no root), with an automatic stop below 20% battery.
+- **Reach hidden macOS 26 menu bar icons in one click (`TachyonBar`)**: Keep extra icons stowed behind one compact toggle and open them from a single-row floating bar instead of reopening System Settings.
+- **Turn down the browser to 45% without touching your call (`TachyonMixer`)**: Drag Safari or Music down while leaving Zoom/Meet on the native macOS audio path, with zero virtual audio drivers and zero audio recording.
+
+---
+
+## Demos & Gallery
+
+### TachyonHub — Launcher, Task Manager, Disk & Local MCP Gateway
 
 <table>
   <tr>
-    <td align="center" width="33%">
-      <img src="apps/tachyon-hub/assets/preview-launcher.png" alt="TachyonHub Launcher and unified Activity tab" /><br />
-      <sub><b>Launcher &amp; Activity</b> — Apps, browser tabs, windows, services &amp; external providers</sub>
+    <td align="center" width="50%">
+      <img src="apps/tachyon-hub/assets/demo.gif" alt="TachyonHub launcher, Procs task manager, Disk cleanup, and OCR demo" /><br />
+      <sub><b>TachyonHub (`⌥Space` / `⌃⇧⎋`)</b> — Cross-search, Procs task manager, Disk cleanup &amp; throwaway shots</sub>
     </td>
-    <td align="center" width="33%">
-      <img src="apps/tachyon-hub/assets/preview-disk.png" alt="TachyonHub Disk Explorer" /><br />
-      <sub><b>Disk Explorer</b> — Parallel <code>getattrlistbulk(2)</code> drill-down &amp; Spotlight files</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="apps/tachyon-hub/assets/preview-shots.png" alt="TachyonHub Shots editor with Vision OCR" /><br />
-      <sub><b>Shots &amp; Offline OCR</b> — Spotlight, Redact, Scrolling Capture &amp; Apple Vision OCR</sub>
+    <td align="center" width="50%">
+      <img src="apps/tachyon-hub/assets/demo-mcp.gif" alt="TachyonHub local MCP gateway demo" /><br />
+      <sub><b>Local MCP Gateway (`tyhub --mcp`)</b> — One config across AI clients, lazy schema loading &amp; per-client ACL</sub>
     </td>
   </tr>
 </table>
@@ -65,24 +71,17 @@ All four apps are written in pure Rust + native AppKit (`objc2`) with built-in *
 
 <table>
   <tr>
-    <td align="center" width="50%">
-      <img src="apps/tachyon-notch/assets/demo.gif" alt="TachyonNotch demo" /><br />
-      <sub><b>TachyonNotch</b> — Now Playing, Keep Awake, companion volume &amp; File Shelf</sub>
+    <td align="center" width="33%">
+      <img src="apps/tachyon-notch/assets/demo.gif" alt="TachyonNotch keep-awake, media, and file shelf demo" /><br />
+      <sub><b>TachyonNotch</b> — AC lid-closed awake, Screen Off, media &amp; AirDrop shelf</sub>
     </td>
-    <td align="center" width="50%">
-      <img src="apps/tachyon-notch/assets/preview-media.png" alt="TachyonNotch media controls" />
-      <img src="apps/tachyon-notch/assets/preview-shelf.png" alt="TachyonNotch file shelf and AirDrop" /><br />
-      <sub><b>Expanded Notch</b> — Media controls synced with TachyonMixer &amp; drag-to-AirDrop shelf</sub>
+    <td align="center" width="33%">
+      <img src="apps/tachyon-bar/assets/demo.gif" alt="TachyonBar one-row floating menu bar demo" /><br />
+      <sub><b>TachyonBar</b> (macOS 26+) — Single toggle &amp; one-row floating drawer</sub>
     </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="apps/tachyon-bar/assets/demo.gif" alt="TachyonBar floating menu bar organizer demo" /><br />
-      <sub><b>TachyonBar</b> (macOS 26 Tahoe) — Single toggle icon &amp; frosted floating bar</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="apps/tachyon-mixer/assets/demo.gif" alt="TachyonMixer per-app volume mixer demo" /><br />
-      <sub><b>TachyonMixer</b> — System Master &amp; on-demand Core Audio Process Tap per-app volume</sub>
+    <td align="center" width="33%">
+      <img src="apps/tachyon-mixer/assets/demo.gif" alt="TachyonMixer driverless per-app volume mixer demo" /><br />
+      <sub><b>TachyonMixer</b> — Driverless Core Audio Process Tap per-app volume</sub>
     </td>
   </tr>
 </table>
@@ -111,8 +110,9 @@ Installing `tachyon-hub` also links the **`tyhub`** CLI automatically:
 ```bash
 tyhub ping                      # Check TachyonHub daemon
 tyhub search "clock"            # Search across local Services / Context / System
+tyhub procs --limit 10          # Inspect top CPU / RAM processes
+tyhub disk diagnose             # Diagnose reclaimable build caches
 tyhub update --check --app all  # Explicitly check GitHub Releases for updates
-tyhub update --app hub          # Upgrade via Homebrew
 # AI agent MCP stdio command: tyhub --mcp
 ```
 
@@ -125,11 +125,12 @@ tyhub update --app hub          # Upgrade via Homebrew
 
 ## How Zero Telemetry Is Verified
 
-Rather than asking you to take "offline-first" on trust, every release is checked automatically across three layers:
+Rather than asking you to take "offline-first" on trust, every CI run checks four boundaries automatically:
 
-1. **No background network calls by design** — State-machine models in [`specs/`](specs/) (`sTLA+`, 7 specs) exhaustively verify invariants including `NoImplicitUpdateCheck` (updates run only on explicit user action) and `NoIncognitoLeak` (private/incognito contexts stay hidden from agents).
-2. **Machine-checked Rust policy proofs** — [`crates/tachyon-policy`](crates/tachyon-policy) (`#![forbid(unsafe_code)]`, zero external dependencies) carries **54 Verus proofs** (`0` `admit()`/`assume()`) proving loopback-only network guards, explicit update URL pinning, Stable/Beta channel gating, IAM deny-precedence, and volume/bounds safety.
+1. **State-machine models (`sTLA+`, 7 specs)** — [`specs/`](specs/) exhaustively verifies invariants including `NoImplicitUpdateCheck` (updates run only on explicit user action) and `NoIncognitoLeak` (private/incognito contexts stay hidden from agents).
+2. **Machine-checked Rust policy proofs (`Verus`, 54 proofs)** — [`crates/tachyon-policy`](crates/tachyon-policy) (`#![forbid(unsafe_code)]`, zero external dependencies, `0` `admit()`/`assume()`) proves loopback-only network guards, explicit update URL pinning, Stable/Beta channel gating, IAM deny-precedence, and volume/bounds safety.
 3. **Dependency & Mach-O binary linkage audit** — [`scripts/verify_no_telemetry.sh`](scripts/verify_no_telemetry.sh) verifies zero HTTP/TLS crates in `Cargo.lock` and inspects compiled binaries with `otool -L` and `nm -u` to ensure none link `CFNetwork`, `NSURLSession`, `libcurl`, or `Network.framework`.
+4. **Explicit allowlisted exceptions** — The only outbound calls are explicit user-triggered GitHub Release update checks, opt-in local loopback embeddings (`Ch4`, default off), and read-only media cover art lookups in `TachyonNotch` (disabled in private/incognito windows).
 
 ---
 
