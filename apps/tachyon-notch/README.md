@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/TachyonNotch.png" width="96" height="96" alt="TachyonNotch app icon" />
   <h1>TachyonNotch</h1>
-  <p>A compact MacBook Dynamic Notch utility for Now Playing, Keep Awake, Pomodoro &amp; Timers, and a drag-and-drop File Shelf with AirDrop — written in pure Rust &amp; native AppKit.</p>
+  <p>A compact MacBook Dynamic Notch utility for Keep Awake (AC lid-closed &amp; Screen Off), Timers &amp; Pomodoro, Now Playing media, and a drag-and-drop File Shelf with AirDrop — written in pure Rust &amp; native AppKit.</p>
   <p>
     <a href="README.md"><strong>English</strong></a> · <a href="README.ja.md">日本語</a> · <a href="../../README.md">Tachyon Suite</a>
   </p>
@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/License-MIT-0f766e?style=flat-square" alt="MIT License" />
   </p>
   <br />
-  <img src="assets/demo.gif" width="680" alt="TachyonNotch demo showing compact Now Playing notch, Keep Awake, companion volume controls, and File Shelf" />
+  <img src="assets/demo.gif" width="720" alt="TachyonNotch demo showing AC lid-closed Keep Awake, Screen Off, Now Playing controls, and AirDrop File Shelf" />
 </div>
 
 <br />
@@ -20,7 +20,7 @@
 > [!NOTE]
 > **About TachyonNotch (100% Vibe-Coded)**
 >
-> TachyonNotch is a small personal macOS utility written **100% through vibe coding (AI-assisted authoring)** to make everyday MacBook media, focus sessions, and quick file sharing feel comfortable. With genuine respect for the many creative notch utilities already built by dedicated developers, this app is simply a lightweight personal tool shaped around my own daily workflow.
+> TachyonNotch is a small personal macOS utility written **100% through vibe coding (AI-assisted authoring)** to handle MacBook keep-awake sessions, focus timers, media controls, and temporary file staging right from the notch (~39 MB RSS, public APIs only, no root). With genuine respect for the many creative notch utilities built by dedicated developers, this app is simply a lightweight personal tool shaped around my own daily workflow.
 >
 > It installs and runs completely standalone. Alongside unit tests, each change is checked with [sTLA+](https://github.com/vjeux/stlaplus) state-machine models in [`specs/`](../../specs/) (`NotchPrivacyAndMediaState.tla`, `NotchAwakeAndScreenOff.tla`, `CommonPermissionsAndNetwork.tla`), [Verus](https://github.com/verus-lang/verus) (`pdd-kit`) proofs in [`crates/tachyon-policy`](../../crates/tachyon-policy), and [`scripts/verify_no_telemetry.sh`](../../scripts/verify_no_telemetry.sh).
 
@@ -30,13 +30,17 @@
 
 <table>
   <tr>
-    <td align="center" width="50%">
-      <img src="assets/preview-media.png" alt="TachyonNotch expanded media controls" /><br />
-      <sub><b>Now Playing &amp; Companion Volume</b> — Multi-source media controls with optional TachyonMixer sync</sub>
+    <td align="center" width="33%">
+      <img src="assets/preview-awake.png" alt="TachyonNotch Stay Awake panel with Lid Closed AC and Screen Off controls" /><br />
+      <sub><b>Keep Awake &amp; Screen Off</b> — Lid-closed AC mode, Screen Off, 20% auto-stop &amp; App Triggers (no root)</sub>
     </td>
-    <td align="center" width="50%">
+    <td align="center" width="33%">
+      <img src="assets/preview-media.png" alt="TachyonNotch expanded media controls" /><br />
+      <sub><b>Now Playing &amp; Companion Volume</b> — Live visualizer &amp; optional TachyonMixer volume sync</sub>
+    </td>
+    <td align="center" width="33%">
       <img src="assets/preview-shelf.png" alt="TachyonNotch File Shelf and AirDrop drop zone" /><br />
-      <sub><b>File Shelf &amp; AirDrop</b> — Drop files to hold temporarily or send immediately via AirDrop</sub>
+      <sub><b>File Shelf &amp; AirDrop</b> — Hold files across Spaces or drop directly onto AirDrop</sub>
     </td>
   </tr>
 </table>
@@ -45,10 +49,10 @@
 
 ## Key Features
 
-- **Now Playing Across Apps & Browsers**: Displays compact live playback status and expands to track controls for Apple Music, Spotify, Safari, Chrome, and Safari YouTube / YouTube Music Web Apps using public macOS APIs.
-- **Keep Awake (Caffeinate) & Screen Off**: Prevents Mac sleep via IOKit power assertions with **Allow Display Sleep**, **Screen Off** while staying awake, **Lid Closed (AC)**, automatic stop below 20% battery, **Disk Awake**, and event-driven **App Triggers**.
+- **Keep Awake (Caffeinate) & Screen Off**: Uses public IOKit power assertions (no root privileges) so long builds or AI agent runs continue with **Lid Closed (AC)** or **Screen Off**, with **Allow Display Sleep**, automatic stop below **20% battery**, **Keep Disk Awake**, and event-driven **App Triggers**.
 - **Timer & Pomodoro Focus**: Built-in countdown timer and Pomodoro cycle (`Focus` / `Short Break` / `Long Break`) with **Auto Awake** during focus sessions and macOS completion notifications.
-- **File Shelf & Instant AirDrop**: Drag files onto the notch to stage them on a temporary shelf, drag them out into any app, click to reveal in Finder, or drop onto the AirDrop zone for immediate sharing.
+- **Now Playing Across Apps & Browsers**: Displays compact live playback status and a 4-bar visualizer, expanding to track controls for Apple Music, Spotify, Safari, Chrome, and Safari YouTube / YouTube Music Web Apps via public APIs. Private/incognito windows are never read, displayed, or queried for cover art.
+- **File Shelf & Instant AirDrop**: Drag files onto the notch to stage them across macOS Spaces, drag them out into any app, click to reveal in Finder, or drop onto the AirDrop zone for immediate sharing.
 - **Optional TachyonMixer Volume Sync**: When [TachyonMixer](../tachyon-mixer/README.md) is installed, displays synced `0%–150%` per-app volume sliders directly inside the Media tab.
 - **Bilingual UI**: Built-in **English / 日本語 / System** switching shared via `~/.config/tachyon/language.json`.
 
@@ -108,8 +112,8 @@ When the notch is expanded:
 | Shortcut | Action |
 |---|---|
 | `Tab` / `⇧Tab` | Switch tabs (`Media` / `Focus` / `Shelf`) |
-| `⌃Tab` / `⌥Tab` | Switch Focus sub-tabs (`Timer` / `Pomodoro` / `Awake`) |
-| `Space` | Play/Pause (Media), Start/Pause (Timer & Pomodoro), or Toggle (Awake) |
+| `⌃Tab` / `⌥Tab` | Switch Focus sub-tabs (`Timer` / `Pomodoro` / `Stay Awake`) |
+| `Space` | Play/Pause (Media), Start/Pause (Timer & Pomodoro), or Toggle (Stay Awake) |
 | `S` | Skip current Pomodoro phase |
 | `R` | Reset Timer or Pomodoro |
 | `Esc` | Collapse the notch |

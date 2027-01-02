@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/TachyonHub.png" width="96" height="96" alt="TachyonHub app icon" />
   <h1>TachyonHub</h1>
-  <p>A lightweight, local-first macOS launcher, disk/screenshot hub, and Agent-First MCP Gateway written in pure Rust &amp; native AppKit.</p>
+  <p>A lightweight, local-first macOS launcher, task manager, disk cleaner, clipboard history hub, and local MCP gateway written in pure Rust &amp; native AppKit.</p>
   <p>
     <a href="README.md"><strong>English</strong></a> · <a href="README.ja.md">日本語</a> · <a href="../../README.md">Tachyon Suite</a>
   </p>
@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/License-MIT-0f766e?style=flat-square" alt="MIT License" />
   </p>
   <br />
-  <img src="assets/demo.gif" width="760" alt="TachyonHub demo showing unified Activity search, Disk Explorer, and Shots editor with offline Apple Vision OCR" />
+  <img src="assets/demo.gif" width="760" alt="TachyonHub demo showing unified search, Procs task manager, Disk Explorer, and throwaway OCR screenshots" />
 </div>
 
 <br />
@@ -20,7 +20,7 @@
 > [!NOTE]
 > **About TachyonHub (100% Vibe-Coded)**
 >
-> TachyonHub is a small personal macOS utility written **100% through vibe coding (AI-assisted authoring)** to make everyday desktop and AI-agent workflows comfortable. With genuine respect for the many mature macOS launchers and productivity tools built by dedicated developers, this app is simply a lightweight personal tool tailored to my own daily habits.
+> TachyonHub is a small personal macOS utility written **100% through vibe coding (AI-assisted authoring)** to bring daily macOS tasks and local AI-agent tools under one roof. With genuine respect for the many mature macOS launchers built by dedicated developers, this app is simply a lightweight personal tool (~37 MB RSS, 0.0% idle CPU) tailored to my own daily habits.
 >
 > It installs and runs completely standalone. Alongside unit tests, each change is checked with [sTLA+](https://github.com/vjeux/stlaplus) state-machine models in [`specs/`](../../specs/) (`HubPrivacyAndConsent.tla`, `HubGatewayAndPolyfillTasks.tla`, `CommonPermissionsAndNetwork.tla`), [Verus](https://github.com/verus-lang/verus) (`pdd-kit`) proofs in [`crates/tachyon-policy`](../../crates/tachyon-policy), and [`scripts/verify_no_telemetry.sh`](../../scripts/verify_no_telemetry.sh).
 
@@ -30,17 +30,23 @@
 
 <table>
   <tr>
-    <td align="center" width="33%">
-      <img src="assets/preview-launcher.png" alt="TachyonHub Launcher and unified Activity tab" /><br />
-      <sub><b>Launcher &amp; Activity</b> — Apps, browser tabs, windows, services &amp; external providers</sub>
+    <td align="center" width="50%">
+      <img src="assets/preview-launcher.png" alt="TachyonHub Launcher and unified Activity search" /><br />
+      <sub><b>1. Unified Search (`⌥Space`)</b> — Apps, browser tabs, windows, services &amp; external providers</sub>
     </td>
-    <td align="center" width="33%">
+    <td align="center" width="50%">
+      <img src="assets/preview-procs.png" alt="TachyonHub System Procs task manager" /><br />
+      <sub><b>2. Task Manager (`⌃⇧⎋` Procs)</b> — Spot CPU / <code>phys_footprint</code> RAM hogs &amp; quit or kill safely</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
       <img src="assets/preview-disk.png" alt="TachyonHub Disk Explorer" /><br />
-      <sub><b>Disk Explorer</b> — Parallel <code>getattrlistbulk(2)</code> drill-down &amp; Spotlight files</sub>
+      <sub><b>3. Disk Explorer (`System › Disk`)</b> — Parallel <code>getattrlistbulk(2)</code> drill-down &amp; cache cleanup</sub>
     </td>
-    <td align="center" width="33%">
+    <td align="center" width="50%">
       <img src="assets/preview-shots.png" alt="TachyonHub Shots editor with offline Vision OCR" /><br />
-      <sub><b>Shots &amp; Offline OCR</b> — Spotlight, Redact, Scrolling Capture &amp; Apple Vision OCR</sub>
+      <sub><b>4. Clipboard &amp; Shots (`⇧⌘V` / `⇧⌘2`)</b> — Clipboard history, throwaway shots, redaction &amp; Vision OCR</sub>
     </td>
   </tr>
 </table>
@@ -49,13 +55,54 @@
 
 ## Key Features
 
-- **Unified 3-Domain Search (`Services` / `Context` / `System`)**: Ranks installed apps, browser tabs, windows, clipboard items, temporary shots, local dev servers, MCP tools, external providers, processes, and settings with Okapi BM25F, CJK/ASCII N-grams, fuzzy matching, and Reciprocal Rank Fusion (`k = 60`). Optional loopback-only local embeddings can also be blended in.
-- **Disk Explorer & System Processes (`Procs`)**: Inspects folder sizes with parallel `getattrlistbulk(2)` scans, searches Spotlight files, diagnoses reclaimable caches, and monitors per-app CPU and `phys_footprint` RAM.
-- **Clipboard History & Ephemeral Shots Vault**: Keeps quick clipboard history and auto-expiring screenshots/recordings with an annotation editor (arrows, spotlight, mosaic/redact, blur), scrolling capture with sticky-header handling, and offline Apple Vision OCR.
+- **Unified Cross-Search (`⌥Space` — `Services` / `Context` / `System`)**: Ranks installed apps, open browser tabs (Safari, Chrome, Brave, Arc), windows, clipboard items, local dev servers, MCP tools, external providers, processes, and settings using Okapi BM25F, CJK/ASCII N-grams, fuzzy matching, and Reciprocal Rank Fusion (`k = 60`).
+- **Task Manager (`⌃⇧⎋` `System › Procs`)**: Lists running apps and child processes sorted by CPU or `phys_footprint` RAM, letting you **Quit** (`⌘Q`) or **Force Kill** (`⌘⌫`) runaway builds and browser tabs while protecting `Self` and critical OS processes.
+- **Disk Explorer (`System › Disk`)**: Drills into folder sizes using parallel `getattrlistbulk(2)` scans, searches Spotlight files, diagnoses reclaimable caches (Xcode, Cargo, Homebrew, npm), and moves unneeded folders safely to Trash.
+- **Clipboard History (`⇧⌘V`)**: Keeps searchable text and image clipboard history locally with quick paste and automatic retention expiry.
 - **Window Snapping**: Moves and resizes the active window across halves, quarters, thirds, maximize, center, restore, and multiple displays via Carbon global hotkeys.
-- **Jobs & Services Manager**: Runs and monitors One-Shot scripts, local Dev Servers, local MCP servers, and Cron tasks with live port checks, log tails, and loopback HTTP/MCP probes.
-- **Local MCP Gateway, IAM ACL & Protocol Polyfill**: Serves a local `0600` Unix socket (`getpeereid`-verified) and `tyhub --mcp` stdio server with per-agent IAM profiles (explicit deny wins, unknown actions fail closed), Keychain secret injection and output scrubbing, MCP `2024-11-05`–`2026-07-28` polyfill tasks, and declarative Non-MCP Virtual Services.
+- **Temporary Screenshots & Offline Vision OCR (`⇧⌘2` `Shots`)**: Captures auto-expiring screenshots without cluttering Desktop, with spotlight/redact/arrow annotations, sticky-header scrolling capture, and offline Apple Vision OCR.
+- **Jobs, Services & Local MCP Gateway (`tyhub --mcp`)**: Manages One-Shot scripts, local Dev Servers, Cron tasks, and downstream MCP servers behind a single `0600` Unix socket (`getpeereid`-verified) and `tyhub --mcp` stdio endpoint.
 - **Bilingual UI**: Built-in **English / 日本語 / System** switching shared via `~/.config/tachyon/language.json`.
+
+---
+
+## Local MCP Gateway
+
+<div align="center">
+  <img src="assets/demo-mcp.gif" width="760" alt="TachyonHub local MCP gateway demo showing multi-agent consolidation, lazy tool discovery, and per-client ACL" />
+</div>
+
+<br />
+
+Point every AI client (Claude Code, Antigravity, Codex, Gemini CLI) to one shared entry instead of maintaining separate configs and API keys per client:
+
+```json
+{
+  "mcpServers": {
+    "tachyonhub": {
+      "command": "/opt/homebrew/bin/tyhub",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+- **Per-server exposure modes (`gateway_expose`)**: `lazy` (exposes only `gateway_search_tools` & `gateway_call_tool` so initial context stays constant), `direct` (`gw__<server>__<tool>`), or `off`.
+- **Security & Polyfill**: Per-client IAM ACLs in `~/.config/tachyon-hub/policies.d/` (explicit deny wins, fail-closed), macOS Keychain secret injection with `[REDACTED]` output scrubbing, Non-MCP Virtual Services (loopback HTTP/CLI wrappers), and MCP `2024-11-05`–`2026-07-28` polyfill tasks.
+- **Measured overhead & accuracy (Apple M5, Rust release build)**:
+
+| Metric | Direct Connection | Via TachyonHub | Notes |
+|---|---|---|---|
+| Initial `tools/list` (5 servers / 40 tools) | 17,577 B (~4,395 tok) | **1,453 B (~364 tok)** | **-91.7%** in `lazy` mode (O(1) constant) |
+| 3 AI clients × 5 servers downstream RSS | 204.98 MB (15 procs) | **68.33 MB (5 procs)** | **-66.7%** via shared Standby pool |
+| Steady-state call latency p50 (Stdio / HTTP) | 0.03 ms / 0.23 ms | **0.16 ms / 0.34 ms** | +0.14 ms / +0.12 ms E2E IPC overhead |
+| Public LiveMCPBench (69 servers / 525 tools, Step-Level) | 43.6% Recall@1 (BM25) | **52.1% Recall@1** | +8.5 pt offline hybrid search (`65 µs` p50) |
+
+Reproduce locally without touching your existing config:
+
+```bash
+cargo test --release -p tachyon-hub bench_gateway_vs_direct_comprehensive -- --ignored --nocapture
+```
 
 ---
 
@@ -137,9 +184,9 @@ See [`docs/CONFIG_PROTOCOL.md`](../../docs/CONFIG_PROTOCOL.md) for the drop-in `
 | Shortcut | Action |
 |---|---|
 | `⌥Space` *(default; switchable to `⌘Space`)* | Toggle Launcher |
+| `⌃⇧⎋` | Open System Processes (`Procs` Task Manager) |
 | `⇧⌘V` | Open Clipboard & Shots Drawer |
 | `⇧⌘2` | Quick Area Screenshot & Annotation Editor |
-| `⌃⇧⎋` | Open System Processes (`Procs`) |
 | `⌘,` | Open Settings |
 | `⌘E` | Open Jobs & Services Manager |
 | `⌘G` | Open MCP Gateway Settings |

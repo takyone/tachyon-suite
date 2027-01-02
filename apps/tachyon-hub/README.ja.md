@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/TachyonHub.png" width="96" height="96" alt="TachyonHub アプリアイコン" />
   <h1>TachyonHub</h1>
-  <p>純粋な Rust とネイティブ AppKit で作った、ローカルファーストの macOS ランチャー兼 Agent-First MCP ゲートウェイ</p>
+  <p>純粋な Rust とネイティブ AppKit で作った、横断検索・タスク管理・容量整理・クリップボード履歴・ローカル MCP ゲートウェイ統合 macOS ランチャー</p>
   <p>
     <a href="README.md">English</a> · <a href="README.ja.md"><strong>日本語</strong></a> · <a href="../../README.ja.md">Tachyon Suite</a>
   </p>
@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/License-MIT-0f766e?style=flat-square" alt="MIT License" />
   </p>
   <br />
-  <img src="assets/demo.gif" width="760" alt="TachyonHub デモ：統合 Activity 検索、Disk エクスプローラー、オフライン Apple Vision OCR 付きスクリーンショットエディター" />
+  <img src="assets/demo.gif" width="760" alt="TachyonHub デモ：タブ横断検索、プロセス監視と強制終了、Disk エクスプローラー、一時スクショ OCR" />
 </div>
 
 <br />
@@ -20,7 +20,7 @@
 > [!NOTE]
 > **TachyonHub について（100% バイブコーディング）**
 >
-> TachyonHub は、日々の macOS 作業と AI エージェント連携を心地よく整えるために作った個人用ツールです。コードは 100% バイブコーディング（AI による実装）で書いています。長年愛されている既存ランチャーやユーティリティへの敬意を持ちつつ、自分の習慣に合わせて小さく組んでいます。
+> TachyonHub は、日々の macOS 作業と AI エージェント連携を心地よく整えるために作った個人用ツールです。コードは 100% バイブコーディング（AI による実装）で書いています。長年愛されている既存ランチャーやユーティリティへの敬意を持ちつつ、自分の習慣に合わせて小さく組んでいます（待機時 RSS 約 37 MB・CPU 0.0%）。
 >
 > 単体で完結して動作するため、TachyonHub だけを導入して使えます。ユニットテストに加え、[`specs/`](../../specs/) の [sTLA+](https://github.com/vjeux/stlaplus) 仕様（`HubPrivacyAndConsent.tla` / `HubGatewayAndPolyfillTasks.tla` / `CommonPermissionsAndNetwork.tla`）、[`crates/tachyon-policy`](../../crates/tachyon-policy) の [Verus](https://github.com/verus-lang/verus)（`pdd-kit`）検証、[`scripts/verify_no_telemetry.sh`](../../scripts/verify_no_telemetry.sh) で安全境界を確認しています。
 
@@ -30,17 +30,23 @@
 
 <table>
   <tr>
-    <td align="center" width="33%">
+    <td align="center" width="50%">
       <img src="assets/preview-launcher.png" alt="TachyonHub ランチャーと統合 Activity タブ" /><br />
-      <sub><b>ランチャー &amp; Activity</b>：アプリ・ブラウザタブ・ウィンドウ・サービス・外部プロバイダーを横断検索</sub>
+      <sub><b>1. 横断検索（<code>⌥Space</code>）</b>：アプリ・ブラウザタブ・ウィンドウ・サービス・外部プロバイダー</sub>
     </td>
-    <td align="center" width="33%">
+    <td align="center" width="50%">
+      <img src="assets/preview-procs.png" alt="TachyonHub プロセス監視 Procs タブ" /><br />
+      <sub><b>2. タスク管理（<code>⌃⇧⎋</code> Procs）</b>：CPU・<code>phys_footprint</code> メモリ監視と安全な終了・強制終了</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
       <img src="assets/preview-disk.png" alt="TachyonHub Disk エクスプローラー" /><br />
-      <sub><b>Disk エクスプローラー</b>：並列 <code>getattrlistbulk(2)</code> によるフォルダー容量分析と Spotlight 検索</sub>
+      <sub><b>3. 容量整理（<code>System › Disk</code>）</b>：並列 <code>getattrlistbulk(2)</code> 分析とキャッシュ削除</sub>
     </td>
-    <td align="center" width="33%">
+    <td align="center" width="50%">
       <img src="assets/preview-shots.png" alt="TachyonHub Shots エディターとオフライン Vision OCR" /><br />
-      <sub><b>Shots &amp; オフライン OCR</b>：スポットライト・黒塗り・スクロール撮影・Apple Vision OCR</sub>
+      <sub><b>4. 履歴 &amp; Shots（<code>⇧⌘V</code> / <code>⇧⌘2</code>）</b>：クリップボード履歴・一時スクショ黒塗り・Vision OCR</sub>
     </td>
   </tr>
 </table>
@@ -51,14 +57,54 @@
 
 | 領域 | 内容 |
 |---|---|
-| 3 ドメイン統合検索 | `Services`・`Context`・`System` を Okapi BM25F・CJK/ASCII N-gram・RRF（`k = 60`）で横断検索します。任意でループバック限定のローカル埋め込みも併用できます。 |
-| Disk エクスプローラー | 並列 `getattrlistbulk(2)` でフォルダー容量を素早く集計します。Spotlight 検索やキャッシュ診断、安全なゴミ箱移動に対応しています。 |
-| プロセス監視 (`Procs`) | 起動中のアプリとプロセスの CPU 使用率・`phys_footprint` メモリを一覧表示します。 |
-| クリップボード & Shots | クリップボード履歴と自動期限切れの一時スクリーンショット管理機能を備えます。注釈エディター・固定ヘッダー対応スクロール撮影・オフライン Apple Vision OCR が使えます。 |
+| 3 ドメイン横断検索（`⌥Space`） | アプリ・ブラウザタブ（Safari / Chrome / Brave / Arc）・ウィンドウ・サービス・外部プロバイダーを Okapi BM25F・CJK/ASCII N-gram・RRF（`k = 60`）で検索します。 |
+| タスク管理（`⌃⇧⎋` `Procs`） | 起動中のアプリとプロセスを CPU 使用率や `phys_footprint` メモリ順に一覧表示します。重いプロセスを終了・強制終了でき、自身と OS 必須プロセスは誤終了から保護します。 |
+| ディスク容量整理（`Disk`） | 並列 `getattrlistbulk(2)` でフォルダー容量を素早く集計します。Spotlight 検索、ビルドキャッシュ診断、安全なゴミ箱移動に対応しています。 |
+| クリップボード履歴（`⇧⌘V`） | テキストと画像のコピー履歴をローカルに保持し、検索してすぐ再ペーストできます。自動期限切れにも対応しています。 |
 | ウィンドウ整列 | Carbon ホットキーで左右半分・4 分割・最大化・中央配置・マルチディスプレイ移動を行えます。 |
-| ジョブ & サービス管理 | One-Shot・ローカル開発サーバー・ローカル MCP サーバー・Cron ジョブの起動、ログ閲覧、ループバック疎通確認に対応します。 |
-| ローカル MCP ゲートウェイ | `0600` Unix ソケット（`getpeereid` 検証）と `tyhub --mcp` を提供します。IAM ACL・Keychain 秘密値マスク・MCP `2024-11-05`〜`2026-07-28` Polyfill・Virtual Services を備えます。 |
+| 一時スクショ & OCR（`⇧⌘2`） | デスクトップを汚さずに自動期限切れのスクリーンショットを撮れます。注釈エディター・固定ヘッダー対応スクロール撮影・オフライン Apple Vision OCR が使えます。 |
+| ジョブ & ローカル MCP ゲートウェイ | One-Shot・ローカル開発サーバー・Cron・下流 MCP サーバーを 1 箇所で管理し、`tyhub --mcp` から複数の AI エージェントへ共有できます。 |
 | 言語切替 | アプリ内メニューから English / 日本語 / System を切り替えられます。設定は `~/.config/tachyon/language.json` に保存されます。 |
+
+---
+
+## ローカル MCP ゲートウェイ
+
+<div align="center">
+  <img src="assets/demo-mcp.gif" width="760" alt="TachyonHub ローカル MCP ゲートウェイデモ" />
+</div>
+
+<br />
+
+Claude Code・Antigravity・Codex・Gemini CLI など複数の AI クライアントに、次の 1 ブロックだけを登録して下流のローカル MCP サーバーを共有できます。
+
+```json
+{
+  "mcpServers": {
+    "tachyonhub": {
+      "command": "/opt/homebrew/bin/tyhub",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+- 公開モード（`gateway_expose`）：`lazy`（メタツール 2 本だけを公開して初期コンテキストを一定化）、`direct`（`gw__<server>__<tool>` として直接展開）、`off` をサーバーごとに選べます。
+- セキュリティと Polyfill：`policies.d/` のクライアント別 IAM ACL（明示 Deny 優先）と Keychain 秘密値注入・`[REDACTED]` マスクを備えています。非 MCP ローカル HTTP/CLI の仮想サービス化や、MCP `2024-11-05`〜`2026-07-28` Polyfill にも対応しています。
+Apple M5（Rust release ビルド）での実測ベンチマークは以下のとおりです。
+
+| 計測項目 | 直接接続 | TachyonHub 経由 | 備考 |
+|---|---|---|---|
+| 初期 `tools/list`（5 サーバー / 40 ツール） | 17,577 B（推定 4,395 tok） | 1,453 B（推定 364 tok） | `lazy` モードで -91.7%（O(1) 一定） |
+| 3 エージェント × 5 サーバーの下流 RSS | 204.98 MB（15 本） | 68.33 MB（5 本） | 共有 Standby プールで -66.7% |
+| 定常 1 呼出レイテンシ p50（Stdio / HTTP） | 0.03 ms / 0.23 ms | 0.16 ms / 0.34 ms | IPC 追加遅延 +0.14 ms / +0.12 ms |
+| 公開 LiveMCPBench（69 サーバー / 525 ツール） | Recall@1 43.6%（BM25） | Recall@1 52.1% | オフライン検索で +8.5 pt（中央値 65 µs） |
+
+既存の設定を書き換えずに手元の Mac で再現計測できます。
+
+```bash
+cargo test --release -p tachyon-hub bench_gateway_vs_direct_comprehensive -- --ignored --nocapture
+```
 
 ---
 
@@ -144,9 +190,9 @@ tyhub config validate
 | ショートカット | 動作 |
 |---|---|
 | `⌥Space`（初期値・`⌘Space` へ切替可） | ランチャーの表示切替 |
+| `⌃⇧⎋` | プロセス管理（`Procs` タスク管理）を開く |
 | `⇧⌘V` | クリップボード & Shots ドロワーを開く |
 | `⇧⌘2` | 範囲スクリーンショット撮影と注釈エディター |
-| `⌃⇧⎋` | プロセス管理 (`Procs`) を開く |
 | `⌘,` | 設定ウィンドウを開く |
 | `⌘E` | ジョブ & サービス管理を開く |
 | `⌘G` | MCP ゲートウェイ設定を開く |

@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/TachyonBar.png" width="96" height="96" alt="TachyonBar app icon" />
   <h1>TachyonBar</h1>
-  <p>A minimal macOS 26 Tahoe menu bar organizer with a single toggle icon, a frosted floating bar, and pre-write plist backup — written in pure Rust &amp; native AppKit.</p>
+  <p>A minimal macOS 26 Tahoe menu bar drawer: tuck hidden icons behind a single toggle into a one-row frosted floating bar, backed by automatic pre-write plist backup — written in pure Rust &amp; native AppKit.</p>
   <p>
     <a href="README.md"><strong>English</strong></a> · <a href="README.ja.md">日本語</a> · <a href="../../README.md">Tachyon Suite</a>
   </p>
@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/License-MIT-0f766e?style=flat-square" alt="MIT License" />
   </p>
   <br />
-  <img src="assets/demo.gif" width="680" alt="TachyonBar demo showing single toggle icon and frosted floating bar for hidden menu bar icons" />
+  <img src="assets/demo.gif" width="720" alt="TachyonBar demo showing single toggle icon, one-row frosted floating bar, and drag-to-stow interaction" />
 </div>
 
 <br />
@@ -20,7 +20,7 @@
 > [!NOTE]
 > **About TachyonBar (100% Vibe-Coded)**
 >
-> TachyonBar is a small personal macOS utility written **100% through vibe coding (AI-assisted authoring)** to keep the macOS 26 Tahoe menu bar tidy with minimal clutter. With genuine respect for the many thoughtful menu bar managers crafted by dedicated developers, this app is simply a compact personal tool tailored to my own desktop habits.
+> TachyonBar is a small personal macOS utility written **100% through vibe coding (AI-assisted authoring)** so hidden macOS 26 Tahoe menu bar items stay one click away instead of buried in System Settings (~32 MB RSS, 0.0% idle CPU). With genuine respect for the many thoughtful menu bar managers crafted by dedicated developers, this app is simply a compact personal tool tailored to my own desktop habits.
 >
 > It installs and runs completely standalone. Alongside unit tests, each change is checked with [sTLA+](https://github.com/vjeux/stlaplus) state-machine models in [`specs/`](../../specs/) (`BarConsentAndBackup.tla`, `CommonPermissionsAndNetwork.tla`), [Verus](https://github.com/verus-lang/verus) (`pdd-kit`) proofs in [`crates/tachyon-policy`](../../crates/tachyon-policy), and [`scripts/verify_no_telemetry.sh`](../../scripts/verify_no_telemetry.sh).
 
@@ -29,8 +29,8 @@
 ## Preview
 
 <div align="center">
-  <img src="assets/preview.png" width="680" alt="TachyonBar frosted floating bar preview" /><br />
-  <sub><b>Frosted Floating Bar</b> — Access stowed menu bar icons on demand and drag icons back up anytime</sub>
+  <img src="assets/preview.png" width="720" alt="TachyonBar one-row floating drawer opening a hidden VPN menu bar item" /><br />
+  <sub><b>One-Row Floating Drawer</b> — Click hidden menu bar items directly from the bar, or drag icons back up anytime</sub>
 </div>
 
 ---
@@ -38,7 +38,7 @@
 ## Key Features
 
 - **Native macOS 26 Visibility Toggle**: Uses Apple's built-in menu bar visibility configuration (`group.com.apple.controlcenter.plist`, the same switch exposed in System Settings → Menu Bar) after explicit file selection via `NSOpenPanel`.
-- **Single Toggle Icon & Frosted Floating Bar**: Replaces extra separator items with one compact icon that opens a dark-glass floating bar showing your hidden apps.
+- **Single Toggle Icon & One-Row Floating Drawer**: Replaces extra separator items with one compact capsule toggle (`•••›` / `•••⌄`) that opens a dark-glass floating bar for your hidden apps.
 - **Drag-to-Stow & Drag-to-Restore**: Hold `⌘` or `⌥` and drag an icon down from the menu bar into the floating bar to stow it; drag any tile upward to restore it to the menu bar.
 - **Bulk Actions & Auto-Hide New Apps**: Pick apps individually with **Select Apps to Hide…**, toggle **Hide All** / **Show All**, or turn on **Auto-Hide New Menu Bar Apps** to stow newly installed menu bar icons automatically while keeping existing visible apps untouched.
 - **Automatic Pre-Write Backup & Protected Core Items**: Saves a backup of `group.com.apple.controlcenter.plist` before its first write and keeps TachyonBar, Clock, and Control Center safely visible.

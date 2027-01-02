@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/TachyonMixer.png" width="96" height="96" alt="TachyonMixer app icon" />
   <h1>TachyonMixer</h1>
-  <p>A lightweight macOS Master &amp; per-app (<code>0%–150%</code>) volume mixer built on Apple's native Core Audio Process Tap API — written in pure Rust &amp; native AppKit.</p>
+  <p>A driverless macOS Master &amp; per-app (<code>0%–150%</code>) volume mixer built on Apple's native Core Audio Process Tap API — written in pure Rust &amp; native AppKit.</p>
   <p>
     <a href="README.md"><strong>English</strong></a> · <a href="README.ja.md">日本語</a> · <a href="../../README.md">Tachyon Suite</a>
   </p>
@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/License-MIT-0f766e?style=flat-square" alt="MIT License" />
   </p>
   <br />
-  <img src="assets/demo.gif" width="560" alt="TachyonMixer demo showing Master Volume and per-app Core Audio Process Tap sliders" />
+  <img src="assets/demo.gif" width="720" alt="TachyonMixer demo showing call audio staying at 100% while Safari is dragged to 45% and Slack is muted without a virtual audio driver" />
 </div>
 
 <br />
@@ -20,9 +20,9 @@
 > [!NOTE]
 > **About TachyonMixer (100% Vibe-Coded)**
 >
-> TachyonMixer is a small personal macOS utility written **100% through vibe coding (AI-assisted authoring)** for quick, low-overhead volume control from the menu bar. With genuine respect for the many mature macOS audio mixers built by dedicated developers, this app is simply a lightweight personal tool tailored to my own everyday setup.
+> TachyonMixer is a small personal macOS utility written **100% through vibe coding (AI-assisted authoring)** so you can turn down a noisy browser or background music without touching your call volume — and without installing any virtual audio driver. With genuine respect for the many mature macOS audio mixers built by dedicated developers, this app is simply a lightweight personal tool tailored to my own everyday setup.
 >
-> It installs and runs completely standalone. Alongside unit tests, each change is checked with [sTLA+](https://github.com/vjeux/stlaplus) state-machine models in [`specs/`](../../specs/) (`MixerTapSafetyAndPrivacy.tla`, `CommonPermissionsAndNetwork.tla`), [Verus](https://github.com/verus-lang/verus) (`pdd-kit`) proofs in [`crates/tachyon-policy`](../../crates/tachyon-policy), and [`scripts/verify_no_telemetry.sh`](../../scripts/verify_no_telemetry.sh).
+> It installs and runs completely standalone. Audio samples are scaled strictly in memory and are never saved to disk or sent over the network. Each change is checked with [sTLA+](https://github.com/vjeux/stlaplus) state-machine models in [`specs/`](../../specs/) (`MixerTapSafetyAndPrivacy.tla`, `CommonPermissionsAndNetwork.tla`), [Verus](https://github.com/verus-lang/verus) (`pdd-kit`) proofs in [`crates/tachyon-policy`](../../crates/tachyon-policy), and [`scripts/verify_no_telemetry.sh`](../../scripts/verify_no_telemetry.sh).
 
 ---
 
@@ -37,8 +37,8 @@
 
 ## Key Features
 
-- **Native Core Audio Process Tap API**: Adjusts per-app audio gain (`0%–150%`) and per-app mute directly through Apple's macOS 14.2+ Process Tap API (`AudioHardwareCreateProcessTap`), with pure in-memory DSP scaling and soft clip protection.
-- **On-Demand Tap Lifecycle (0% Idle Overhead)**: Allocates a Process Tap only when an app's volume is changed away from `100%` or muted, and immediately releases it when reset to `100%`.
+- **Driverless Core Audio Process Tap API**: Adjusts per-app audio gain (`0%–150%`) and per-app mute directly through Apple's macOS 14.2+ Process Tap API (`AudioHardwareCreateProcessTap`), with pure in-memory DSP scaling and soft clip protection.
+- **On-Demand Tap Lifecycle (0% Idle Overhead)**: Allocates a Process Tap only when an app's volume is changed away from `100%` or muted, and immediately releases it when reset to `100%`. Untouched apps stay on the native macOS audio path.
 - **Master Volume & Sound Output Switcher**: Adjusts system Master Volume (`0%–100%`), toggles system mute, and switches output devices immediately from the popover.
 - **Active & Recent Audio Apps**: Lists currently playing apps and recently active audio apps with quick scroll/drag sliders and one-click mute toggles.
 - **Optional TachyonNotch Volume Sync**: Synchronizes per-app volume state locally with [TachyonNotch](../tachyon-notch/README.md) when both apps are installed.

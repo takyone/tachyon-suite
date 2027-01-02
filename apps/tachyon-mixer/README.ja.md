@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/TachyonMixer.png" width="96" height="96" alt="TachyonMixer アプリアイコン" />
   <h1>TachyonMixer</h1>
-  <p>Apple 標準の Core Audio Process Tap API で動く、軽量なマスター＆アプリ別（<code>0%〜150%</code>）macOS 音量ミキサー</p>
+  <p>仮想オーディオドライバを使わず Apple 標準の Core Audio Process Tap API で動く、マスター＆アプリ別（<code>0%〜150%</code>）macOS 音量ミキサー</p>
   <p>
     <a href="README.md">English</a> · <a href="README.ja.md"><strong>日本語</strong></a> · <a href="../../README.ja.md">Tachyon Suite</a>
   </p>
@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/License-MIT-0f766e?style=flat-square" alt="MIT License" />
   </p>
   <br />
-  <img src="assets/demo.gif" width="560" alt="TachyonMixer デモ：マスター音量と Core Audio Process Tap によるアプリ別音量操作" />
+  <img src="assets/demo.gif" width="720" alt="TachyonMixer デモ：通話音量を 100% に保ったまま Safari を 45% へ下げて Slack をミュートする操作" />
 </div>
 
 <br />
@@ -20,9 +20,9 @@
 > [!NOTE]
 > **TachyonMixer について（100% バイブコーディング）**
 >
-> TachyonMixer は、メニューバーから軽快にアプリ別の音量を整えるために作った小さな個人用ツールです。コードは 100% バイブコーディング（AI による実装）で書いています。定評ある既存の macOS 音量ミキサーへの敬意を持ちつつ、自分の環境に合わせてシンプルにまとめました。
+> TachyonMixer は、オンライン会議の通話は 100% のまま裏のブラウザや音楽だけを静かにするために作った個人用ツールです。コードは 100% バイブコーディング（AI による実装）で書いています。定評ある既存の macOS 音量ミキサーへの敬意を持ちつつ、仮想オーディオドライバなしでシンプルに動く構成にまとめました。
 >
-> 単体で完結して動作するため、TachyonMixer だけを導入して使えます。ユニットテストに加え、[`specs/`](../../specs/) の [sTLA+](https://github.com/vjeux/stlaplus) 仕様（`MixerTapSafetyAndPrivacy.tla` / `CommonPermissionsAndNetwork.tla`）、[`crates/tachyon-policy`](../../crates/tachyon-policy) の [Verus](https://github.com/verus-lang/verus)（`pdd-kit`）検証、[`scripts/verify_no_telemetry.sh`](../../scripts/verify_no_telemetry.sh) で Tap ライフサイクルと音量ガードを確認しています。
+> 単体で完結して動作し、音声サンプルはメモリ内で音量計算するだけに使い、保存や送信は行いません。ユニットテストに加え、[`specs/`](../../specs/) の [sTLA+](https://github.com/vjeux/stlaplus) 仕様（`MixerTapSafetyAndPrivacy.tla` / `CommonPermissionsAndNetwork.tla`）、[`crates/tachyon-policy`](../../crates/tachyon-policy) の [Verus](https://github.com/verus-lang/verus)（`pdd-kit`）検証、[`scripts/verify_no_telemetry.sh`](../../scripts/verify_no_telemetry.sh) で Tap ライフサイクルと音量ガードを確認しています。
 
 ---
 
@@ -40,7 +40,7 @@
 | 機能 | 内容 |
 |---|---|
 | Core Audio Process Tap API | macOS 14.2 以降の Apple 標準 API（`AudioHardwareCreateProcessTap`）だけを使い、仮想ドライバを入れずにアプリ別音量（`0%〜150%`）とミュートを制御します。 |
-| オンデマンド Tap 管理 | 音量を `100%` から変更またはミュートしたアプリにだけ Process Tap を割り当て、`100%` に戻すと即座に解放します。待機時の負荷はほぼ 0% に保たれます。 |
+| オンデマンド Tap 管理 | 音量を `100%` から変更またはミュートしたアプリにだけ Process Tap を割り当て、`100%` に戻すと即座に解放します。未調整のアプリは OS 標準経路のままで、待機時の負荷は 0% に保たれます。 |
 | マスター音量 & 出力切替 | ポップオーバーからシステム全体のマスター音量（`0%〜100%`）、ミュート切替、サウンド出力デバイスの変更をすぐに行えます。 |
 | 再生中・最近のアプリ一覧 | 音声を再生中のアプリと最近再生したアプリを表示し、ドラッグやスクロールでそのまま音量を調整できます。 |
 | TachyonNotch との音量同期 | [TachyonNotch](../tachyon-notch/README.ja.md) を併用している場合、アプリ別音量とミュート状態をローカルでリアルタイム同期します。 |
